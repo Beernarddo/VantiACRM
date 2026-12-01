@@ -1,0 +1,69 @@
+package tech.vantia.crm;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+/** Base dos testes: sobe o sistema inteiro com H2 em memória e fala com ele pela API. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+public abstract class ApiTeste {
+
+    @Autowired protected MockMvc mvc;
+    @Autowired protected ObjectMapper json;
+
+    protected static final String SENHA = "senhaForte123";
+
+    /** Conta nova (empresa + admin) com e-mail único. */
+    protected record Conta(String email, String token) { }
+
+    protected Conta novaConta(String empresa) throws Exception {
+        String email = "admin-" + UUID.randomUUID() + "@teste.com";
+        JsonNode r = corpo(post("/api/publico/cadastro", null,
+                Map.of("empresa", empresa, "nome", "Admin " + empresa, "email", email, "senha", SENHA)));
+        return new Conta(email, r.get("token").asText());
+    }
+
+    protected String entrar(String email, String senha) throws Exception {
+        return corpo(post("/api/publico/entrar", null, Map.of("email", email, "senha", senha))).get("token").asText();
+    }
+
+    protected ResultActions get(String url, String token) throws Exception {
+        return mvc.perform(auth(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url), token));
+    }
+
+    protected ResultActions post(String url, String token, Object body) throws Exception {
+        return mvc.perform(auth(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(url), token)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body == null ? Map.of() : body)));
+    }
+
+    protected ResultActions put(String url, String token, Object body) throws Exception {
+        return mvc.perform(auth(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(url), token)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
+    }
+
+    protected JsonNode corpo(ResultActions r) throws Exception {
+        return json.readTree(r.andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    protected int status(ResultActions r) {
+        return r.andReturn().getResponse().getStatus();
+    }
+
+    private static MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder b, String token) {
+        return token == null ? b : b.header("Authorization", "Bearer " + token);
+    }
+}

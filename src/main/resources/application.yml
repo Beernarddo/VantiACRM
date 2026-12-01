@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: vantia-crm
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    # O esquema é do Flyway (db/migration). O Hibernate só confere se as entidades batem.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+
+server:
+  port: ${SERVER_PORT:8090}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+vantia:
+  jwt:
+    secret: ${VANTIA_JWT_SECRET}
+    expiracao-horas: ${VANTIA_JWT_HORAS:12}
+
+---
+# Local: H2 em arquivo, no modo PostgreSQL (mesmo SQL das migrações de produção).
+spring:
+  config:
+    activate:
+      on-profile: dev
+  datasource:
+    url: jdbc:h2:file:./data/vantia;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+
+vantia:
+  jwt:
+    secret: ${VANTIA_JWT_SECRET:dev-apenas-local-troque-em-producao-0123456789abcdef}
+
+---
+# Produção: PostgreSQL. Todas as credenciais vêm de variáveis de ambiente.
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${VANTIA_DB_URL}
+    username: ${VANTIA_DB_USER}
+    password: ${VANTIA_DB_PASS}
