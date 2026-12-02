@@ -10,6 +10,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tech.vantia.crm.empresa.EmpresaRepository;
+import tech.vantia.crm.integracao.ChaveApi;
+import tech.vantia.crm.integracao.ChaveApiRepository;
+import tech.vantia.crm.integracao.ChaveApiService;
+import tech.vantia.crm.usuario.Papel;
 import tech.vantia.crm.tenant.TenantContext;
 import tech.vantia.crm.usuario.Usuario;
 import tech.vantia.crm.usuario.UsuarioRepository;
@@ -28,14 +32,21 @@ public class JwtFilter extends OncePerRequestFilter {
     /** Com senha provisória, só estas rotas funcionam até a pessoa trocar a senha. */
     private static final Set<String> LIBERADO_COM_SENHA_PROVISORIA = Set.of("/api/eu", "/api/eu/senha");
 
+    public static final String ROTA_INTEGRACAO = "/api/integracao/";
+
     private final JwtService jwt;
     private final UsuarioRepository usuarios;
     private final EmpresaRepository empresas;
+    private final ChaveApiRepository chaves;
+    private final ChaveApiService chaveService;
 
-    public JwtFilter(JwtService jwt, UsuarioRepository usuarios, EmpresaRepository empresas) {
+    public JwtFilter(JwtService jwt, UsuarioRepository usuarios, EmpresaRepository empresas,
+                     ChaveApiRepository chaves, ChaveApiService chaveService) {
         this.jwt = jwt;
         this.usuarios = usuarios;
         this.empresas = empresas;
+        this.chaves = chaves;
+        this.chaveService = chaveService;
     }
 
     @Override
@@ -43,14 +54,45 @@ public class JwtFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         try {
             String header = req.getHeader("Authorization");
-            if (header != null && header.startsWith("Bearer ")) {
-                if (!autenticar(header.substring(7), req, res)) return;
+            String token = header != null && header.startsWith("Bearer ") ? header.substring(7).trim() : null;
+            if (token == null) token = req.getHeader("X-Api-Key");
+            boolean rotaIntegracao = req.getRequestURI().startsWith(ROTA_INTEGRACAO);
+
+            if (token != null) {
+                boolean ehChave = token.startsWith(ChaveApiService.PREFIXO);
+                // Chave de API só abre a API de integração; login de pessoa não abre a integração.
+                if (ehChave != rotaIntegracao) {
+                    negar(res, 401, ehChave ? "Chave de API só vale para /api/integracao."
+                            : "Use uma chave de API (Configurações > Integrações).");
+                    return;
+                }
+                boolean ok = ehChave ? autenticarChave(token, res) : autenticar(token, req, res);
+                if (!ok) return;
             }
             chain.doFilter(req, res);
         } finally {
             TenantContext.limpar();
             SecurityContextHolder.clearContext();
         }
+    }
+
+    private boolean autenticarChave(String segredo, HttpServletResponse res) throws IOException {
+        Optional<ChaveApi> achada = TenantContext.comoSistema(() -> chaves.porHash(ChaveApiService.hash(segredo)));
+        if (achada.isEmpty() || achada.get().isRevogada()) return negar(res, 401, "Chave de API inválida ou revogada.");
+        ChaveApi chave = achada.get();
+        Usuario dono = chave.getCriadoPor();
+        long empresaId = chave.getEmpresaId();
+        boolean empresaAtiva = empresas.findById(empresaId).map(e -> e.isAtiva()).orElse(false);
+        if (!empresaAtiva || !dono.isAtivo() || dono.getPapel() != Papel.ADMIN) {
+            return negar(res, 401, "Chave de API sem efeito: quem a criou não é mais administrador ativo.");
+        }
+        TenantContext.definir(empresaId);
+        chaveService.registrarUso(chave.getId());
+        UsuarioLogado logado = new UsuarioLogado(dono.getId(), empresaId, Papel.ADMIN,
+                "Integração " + chave.getNome(), dono.getEmail());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                logado, null, List.of(new SimpleGrantedAuthority("ROLE_INTEGRACAO"))));
+        return true;
     }
 
     private boolean autenticar(String token, HttpServletRequest req, HttpServletResponse res) throws IOException {
@@ -76,8 +118,17 @@ public class JwtFilter extends OncePerRequestFilter {
             return negar(res, 403, "Troque a senha provisória para continuar.");
         }
 
+        // Gestor com time vê ele + a equipe. Sem ninguém na equipe: sem restrição (como antes dos times).
+        List<Long> equipe = null;
+        if (usuario.getPapel() == Papel.GESTOR) {
+            List<Long> membros = usuarios.idsDaEquipe(usuario.getId());
+            if (!membros.isEmpty()) {
+                equipe = new java.util.ArrayList<>(membros);
+                equipe.add(usuario.getId());
+            }
+        }
         UsuarioLogado logado = new UsuarioLogado(usuario.getId(), empresaId, usuario.getPapel(),
-                usuario.getNome(), usuario.getEmail());
+                usuario.getNome(), usuario.getEmail(), equipe);
         var auth = new UsernamePasswordAuthenticationToken(logado, null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getPapel().name())));
         SecurityContextHolder.getContext().setAuthentication(auth);

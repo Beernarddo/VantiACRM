@@ -32,6 +32,6 @@ export async function tela(el, ctx) {
         await api.put('/api/eu/senha', { atual: d.atual, nova: d.nova });
         await ctx.recarregarEu(false);
         aviso('Senha criada. Tudo pronto.');
-        ctx.ir('inicio');
+        ctx.ir('visao-geral');
     });
 }

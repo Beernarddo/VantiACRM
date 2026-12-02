@@ -38,6 +38,17 @@ public class TratadorDeErros {
         return resposta(HttpStatus.BAD_REQUEST, "Dados inválidos.");
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<Map<String, String>> arquivoGrande(Exception e) {
+        return resposta(HttpStatus.BAD_REQUEST, "Arquivo maior que 5 MB. Divida em partes.");
+    }
+
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.multipart.MultipartException.class})
+    ResponseEntity<Map<String, String>> semArquivo(Exception e) {
+        return resposta(HttpStatus.BAD_REQUEST, "Escolha um arquivo .csv.");
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<Map<String, String>> conflito(DataIntegrityViolationException e) {
         return resposta(HttpStatus.CONFLICT, "Já existe um registro com esses dados.");

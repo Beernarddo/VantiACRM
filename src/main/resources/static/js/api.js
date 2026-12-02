@@ -49,8 +49,41 @@ async function chamar(metodo, url, corpo) {
     return dados;
 }
 
+/** Envia um arquivo (campo "arquivo") como multipart. */
+async function enviarArquivo(url, arquivo) {
+    const fd = new FormData();
+    fd.append('arquivo', arquivo);
+    const headers = {};
+    const token = tokenAtual();
+    if (token) headers.Authorization = 'Bearer ' + token;
+    let r;
+    try { r = await fetch(url, { method: 'POST', headers, body: fd }); }
+    catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
+    let dados = null;
+    try { dados = await r.json(); } catch { }
+    if (r.status === 401 && token) { sessao.sair(); aoPerderSessao(dados?.erro); }
+    if (!r.ok) throw new Error(dados?.erro || 'Não foi possível enviar o arquivo.');
+    return dados;
+}
+
+/** Baixa um arquivo autenticado e entrega ao navegador com o nome dado. */
+async function baixar(url, nome) {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tokenAtual() } });
+    if (!r.ok) throw new Error('Não foi possível baixar o arquivo.');
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
 export const api = {
+    enviarArquivo,
+    baixar,
     get: url => chamar('GET', url),
     post: (url, corpo = {}) => chamar('POST', url, corpo),
     put: (url, corpo) => chamar('PUT', url, corpo),
+    del: url => chamar('DELETE', url),
 };

@@ -33,6 +33,7 @@ export function aviso(msg, tipo = 'ok') {
     a.className = 'aviso' + (tipo === 'erro' ? ' erro' : '');
     a.textContent = msg;
     caixa.appendChild(a);
+    while (caixa.children.length > 3) caixa.firstElementChild.remove();
     setTimeout(() => a.remove(), tipo === 'erro' ? 6000 : 3500);
 }
 
@@ -88,7 +89,25 @@ export function dataHora(iso) {
     return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
-export const NOME_PAPEL = { ADMIN: 'Administrador', GESTOR: 'Gestor', VENDEDOR: 'Vendedor' };
+// ---------- tema (claro / escuro / automático pelo sistema) ----------
+export const TEMAS = { claro: 'Claro', escuro: 'Escuro', auto: 'Automático (do sistema)' };
+const CHAVE_TEMA = 'vantia.tema';
+
+export function temaAtual() {
+    try { return localStorage.getItem(CHAVE_TEMA) || 'claro'; } catch { return 'claro'; }
+}
+
+/** Aplica e guarda o tema. O mesmo código roda no <head> do index.html para não piscar. */
+export function aplicarTema(tema) {
+    const raiz = document.documentElement;
+    raiz.removeAttribute('data-tema');
+    raiz.removeAttribute('data-tema-auto');
+    if (tema === 'escuro') raiz.dataset.tema = 'escuro';
+    else if (tema === 'auto') raiz.setAttribute('data-tema-auto', '');
+    try { localStorage.setItem(CHAVE_TEMA, tema); } catch { /* sem armazenamento: vale só agora */ }
+}
+
+export const NOME_PAPEL ={ ADMIN: 'Administrador', GESTOR: 'Gestor', VENDEDOR: 'Vendedor' };
 
 export function primeiroNome(nome) {
     return String(nome || '').trim().split(/\s+/)[0];

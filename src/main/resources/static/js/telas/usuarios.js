@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { esquecerEquipe } from '../comum.js';
 import { html, montar, modal, aoEnviar, aviso, dataHora, NOME_PAPEL } from '../ui.js';
 
 const opcoesPapel = atual => Object.entries(NOME_PAPEL).map(([v, n]) =>
@@ -15,7 +16,7 @@ export async function tela(el, ctx) {
     montar(el, html`
         <div class="cabecalho">
             <div>
-                <h1>Usuários</h1>
+                <h1>Equipe</h1>
                 <p class="suave">${lista.filter(u => u.ativo).length} ativo(s) de ${lista.length}</p>
             </div>
             ${admin ? html`<button class="botao" type="button" data-novo>Novo usuário</button>` : ''}
@@ -24,7 +25,7 @@ export async function tela(el, ctx) {
             <div class="tabela-rolagem">
                 <table>
                     <thead><tr>
-                        <th>Nome</th><th class="opcional">E-mail</th><th>Papel</th><th>Situação</th>
+                        <th>Nome</th><th class="opcional">E-mail</th><th>Papel</th><th class="opcional">Time</th><th>Situação</th>
                         <th class="opcional">Último acesso</th>${admin ? html`<th><span class="suave" style="position:absolute;left:-9999px">Ações</span></th>` : ''}
                     </tr></thead>
                     <tbody>
@@ -33,6 +34,7 @@ export async function tela(el, ctx) {
                                 <td><strong>${u.nome}</strong>${u.id === ctx.eu.usuario.id ? html` <span class="suave pequeno">(você)</span>` : ''}</td>
                                 <td class="opcional">${u.email}</td>
                                 <td>${NOME_PAPEL[u.papel]}</td>
+                                <td class="opcional">${u.gestorId ? (lista.find(g => g.id === u.gestorId)?.nome || '—') : html`<span class="suave">—</span>`}</td>
                                 <td>${!u.ativo ? html`<span class="selo cinza">Desativado</span>`
                                     : u.trocarSenha ? html`<span class="selo ambar">Primeiro acesso pendente</span>`
                                     : html`<span class="selo verde">Ativo</span>`}</td>
@@ -47,10 +49,10 @@ export async function tela(el, ctx) {
             </div>
         </div>`);
 
-    const recarregar = () => tela(el, ctx);
+    const recarregar = () => { esquecerEquipe(); return tela(el, ctx); };
     el.querySelector('[data-novo]')?.addEventListener('click', () => novo(recarregar));
     el.querySelectorAll('[data-editar]').forEach(b => b.addEventListener('click', () =>
-        editar(lista.find(u => u.id === Number(b.dataset.editar)), ctx, recarregar)));
+        editar(lista.find(u => u.id === Number(b.dataset.editar)), ctx, recarregar, lista)));
     el.querySelectorAll('[data-senha]').forEach(b => b.addEventListener('click', () =>
         redefinir(lista.find(u => u.id === Number(b.dataset.senha)), recarregar)));
 }
@@ -76,7 +78,7 @@ function novo(recarregar) {
     });
 }
 
-function editar(u, ctx, recarregar) {
+function editar(u, ctx, recarregar, lista) {
     const souEu = u.id === ctx.eu.usuario.id;
     const { el, fechar } = modal(html`
         <h2>Editar usuário</h2>
@@ -85,6 +87,10 @@ function editar(u, ctx, recarregar) {
             <div class="erro-form" role="alert"></div>
             <div class="campo"><label for="e-nome">Nome</label><input id="e-nome" name="nome" maxlength="120" value="${u.nome}" required></div>
             <div class="campo"><label for="e-papel">Papel</label><select id="e-papel" name="papel">${opcoesPapel(u.papel)}</select>${EXPLICA_PAPEL}</div>
+            ${u.papel !== 'ADMIN' ? html`<div class="campo"><label for="e-gestor">Time (gestor)</label>
+                <select id="e-gestor" name="gestorId"><option value="0">Sem time</option>
+                    ${(lista || []).filter(g => g.papel === 'GESTOR' && g.ativo && g.id !== u.id).map(g => html`<option value="${g.id}" ${g.id === u.gestorId ? 'selected' : ''}>${g.nome}</option>`)}
+                </select><div class="dica">O gestor passa a ver só as pessoas do time dele. Gestor sem ninguém no time vê todos.</div></div>` : ''}
             ${souEu ? '' : html`
                 <div class="campo"><label for="e-ativo">Acesso</label>
                     <select id="e-ativo" name="ativo">
@@ -99,6 +105,7 @@ function editar(u, ctx, recarregar) {
         </form>`);
     aoEnviar(el.querySelector('form'), async d => {
         const corpo = { nome: d.nome, papel: d.papel };
+        if (d.gestorId !== undefined) corpo.gestorId = Number(d.gestorId);
         if (d.ativo !== undefined) corpo.ativo = d.ativo === 'true';
         await api.put('/api/usuarios/' + u.id, corpo);
         fechar();

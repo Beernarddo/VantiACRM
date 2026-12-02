@@ -10,6 +10,16 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 6MB
+  web:
+    resources:
+      cache:
+        # O navegador sempre confere se o JS/CSS mudou (responde 304 se não mudou).
+        cachecontrol:
+          no-cache: true
 
 server:
   port: ${SERVER_PORT:8090}

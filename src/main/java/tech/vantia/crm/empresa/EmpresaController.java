@@ -24,6 +24,41 @@ public class EmpresaController {
         return service.minha();
     }
 
+    @GetMapping("/descontos")
+    public EmpresaService.Descontos descontos() {
+        return service.descontos();
+    }
+
+    @PutMapping("/descontos")
+    @PreAuthorize("hasRole('ADMIN')")
+    public EmpresaService.Descontos salvarDescontos(@RequestBody EmpresaService.Descontos d) {
+        return service.salvarDescontos(d);
+    }
+
+    @GetMapping("/personalizacao")
+    public Personalizacao personalizacao() {
+        return service.personalizacao();
+    }
+
+    @PutMapping("/personalizacao")
+    @PreAuthorize("hasRole('ADMIN')")
+    public EmpresaService.EmpresaDto salvarPersonalizacao(@RequestBody Personalizacao p) {
+        return service.salvarPersonalizacao(p);
+    }
+
+    /** Opções da tela de personalização: módulos e campos que podem mudar. */
+    @GetMapping("/personalizacao/opcoes")
+    public java.util.Map<String, Object> opcoes() {
+        return java.util.Map.of("modulos", Personalizacao.MODULOS, "campos", Personalizacao.CAMPOS,
+                "segmentos", java.util.Arrays.stream(Segmento.values()).map(Segmento::info).toList());
+    }
+
+    @PostMapping("/segmento")
+    @PreAuthorize("hasRole('ADMIN')")
+    public EmpresaService.EmpresaDto aplicarSegmento(@RequestBody EmpresaService.AplicarReq r) {
+        return service.aplicarSegmento(r);
+    }
+
     @PutMapping
     @PreAuthorize("hasRole('ADMIN')")
     public EmpresaService.EmpresaDto atualizar(@Valid @RequestBody EmpresaReq r) {

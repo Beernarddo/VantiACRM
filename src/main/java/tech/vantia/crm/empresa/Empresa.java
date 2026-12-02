@@ -25,6 +25,30 @@ public class Empresa {
     @Column(name = "criado_em", nullable = false)
     private LocalDateTime criadoEm = LocalDateTime.now();
 
+    /** Desconto máximo (%) na proposta sem aprovação, por papel. Vazio = sem limite. Admin não tem limite. */
+    @Column(name = "desconto_max_vendedor", precision = 5, scale = 2)
+    private java.math.BigDecimal descontoMaxVendedor;
+
+    @Column(name = "desconto_max_gestor", precision = 5, scale = 2)
+    private java.math.BigDecimal descontoMaxGestor;
+
+    /** Modelo de partida (Segmento) e a personalização em JSON (ver Personalizacao). */
+    @Column(length = 20)
+    private String segmento;
+
+    @Column(length = 4000)
+    private String personalizacao;
+
+    public String getSegmento() { return segmento; }
+    public void setSegmento(String s) { this.segmento = s; }
+    public String getPersonalizacao() { return personalizacao; }
+    public void setPersonalizacao(String p) { this.personalizacao = p; }
+
+    public java.math.BigDecimal getDescontoMaxVendedor() { return descontoMaxVendedor; }
+    public void setDescontoMaxVendedor(java.math.BigDecimal v) { this.descontoMaxVendedor = v; }
+    public java.math.BigDecimal getDescontoMaxGestor() { return descontoMaxGestor; }
+    public void setDescontoMaxGestor(java.math.BigDecimal v) { this.descontoMaxGestor = v; }
+
     protected Empresa() { }
 
     public Empresa(String nome) {

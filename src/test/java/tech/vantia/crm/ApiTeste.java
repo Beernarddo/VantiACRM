@@ -37,6 +37,28 @@ public abstract class ApiTeste {
         return new Conta(email, r.get("token").asText());
     }
 
+    protected record Membro(long id, String token) { }
+
+    /** Cria um usuário na empresa do admin, já com a senha provisória trocada. */
+    protected Membro novoMembro(String tokenAdmin, String papel) throws Exception {
+        String email = papel.toLowerCase() + "-" + UUID.randomUUID() + "@teste.com";
+        JsonNode criado = corpo(post("/api/usuarios", tokenAdmin, Map.of("nome", papel + " " + email.substring(0, 12), "email", email, "papel", papel)));
+        String provisoria = criado.get("senhaProvisoria").asText();
+        String token = entrar(email, provisoria);
+        put("/api/eu/senha", token, Map.of("atual", provisoria, "nova", "senhaNova123"));
+        return new Membro(criado.get("usuario").get("id").asLong(), token);
+    }
+
+    protected long id(ResultActions r) throws Exception {
+        JsonNode c = corpo(r);
+        if (!c.has("id")) throw new AssertionError("Sem id na resposta: " + c);
+        return c.get("id").asLong();
+    }
+
+    protected ResultActions delete(String url, String token) throws Exception {
+        return mvc.perform(auth(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(url), token));
+    }
+
     protected String entrar(String email, String senha) throws Exception {
         return corpo(post("/api/publico/entrar", null, Map.of("email", email, "senha", senha))).get("token").asText();
     }

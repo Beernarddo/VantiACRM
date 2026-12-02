@@ -13,16 +13,87 @@ import tech.vantia.crm.comum.NegocioException;
 @Transactional
 public class EmpresaService {
 
-    public record EmpresaDto(Long id, String nome, String documento) {
+    /** Vai no /api/eu: a tela usa a personalização para montar menu e formulários. */
+    public record EmpresaDto(Long id, String nome, String documento, String segmento, Personalizacao personalizacao) {
         static EmpresaDto de(Empresa e) {
-            return new EmpresaDto(e.getId(), e.getNome(), e.getDocumento());
+            return new EmpresaDto(e.getId(), e.getNome(), e.getDocumento(), e.getSegmento(), ler(e));
         }
     }
 
-    private final EmpresaRepository repo;
+    /** Aplicar modelo: trocarFunil também substitui etapas e motivos de perda (só sem oportunidades). */
+    public record AplicarReq(String segmento, boolean trocarFunil) { }
 
-    public EmpresaService(EmpresaRepository repo) {
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private final EmpresaRepository repo;
+    private final tech.vantia.crm.funil.FunilService funil;
+    private final tech.vantia.crm.perda.MotivoPerdaService motivos;
+    private final tech.vantia.crm.oportunidade.OportunidadeRepository oportunidades;
+
+    public EmpresaService(EmpresaRepository repo, tech.vantia.crm.funil.FunilService funil,
+                          tech.vantia.crm.perda.MotivoPerdaService motivos,
+                          tech.vantia.crm.oportunidade.OportunidadeRepository oportunidades) {
         this.repo = repo;
+        this.funil = funil;
+        this.motivos = motivos;
+        this.oportunidades = oportunidades;
+    }
+
+    static Personalizacao ler(Empresa e) {
+        if (e.getPersonalizacao() == null || e.getPersonalizacao().isBlank()) return Personalizacao.padrao();
+        try {
+            return JSON.readValue(e.getPersonalizacao(), Personalizacao.class).normalizada();
+        } catch (Exception ex) {
+            return Personalizacao.padrao();
+        }
+    }
+
+    private static void gravar(Empresa e, Personalizacao p) {
+        try {
+            e.setPersonalizacao(JSON.writeValueAsString(p.normalizada()));
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /** Põe o modelo do segmento na empresa (menu e campos). Usado também no cadastro, antes de salvar. */
+    public static void aplicar(Empresa e, Segmento s) {
+        e.setSegmento(s.name());
+        gravar(e, s.personalizacao());
+    }
+
+    @Transactional(readOnly = true)
+    public Personalizacao personalizacao() {
+        return ler(daEmpresaLogada());
+    }
+
+    public EmpresaDto salvarPersonalizacao(Personalizacao p) {
+        if (p == null) throw new NegocioException(org.springframework.http.HttpStatus.BAD_REQUEST, "Personalização vazia.");
+        Empresa e = daEmpresaLogada();
+        gravar(e, p);
+        return EmpresaDto.de(e);
+    }
+
+    /** Troca o modelo de partida. Menu e campos sempre; etapas e motivos só se pedido e sem oportunidades. */
+    public EmpresaDto aplicarSegmento(AplicarReq r) {
+        Segmento s = r == null || r.segmento() == null || r.segmento().isBlank() ? null : Segmento.de(r.segmento());
+        if (s == null) throw new NegocioException(org.springframework.http.HttpStatus.BAD_REQUEST, "Escolha o tipo de negócio.");
+        Empresa e = daEmpresaLogada();
+        if (r.trocarFunil()) {
+            long n = oportunidades.count();
+            if (n > 0) {
+                throw new NegocioException(org.springframework.http.HttpStatus.CONFLICT, "Sua conta já tem " + n
+                        + " oportunidade(s), então as etapas do funil não foram trocadas. Ajuste-as em Conta e funil"
+                        + " ou aplique o modelo sem trocar o funil.");
+            }
+            funil.salvar(s.etapas().stream().map(x -> new tech.vantia.crm.funil.FunilService.EtapaReq(null, x.nome(), x.probabilidade())).toList());
+            var atuais = motivos.listar(true);
+            motivos.salvar(s.motivosPerda().stream().map(nome -> new tech.vantia.crm.perda.MotivoPerdaService.MotivoReq(
+                    atuais.stream().filter(m -> m.nome().equalsIgnoreCase(nome)).map(tech.vantia.crm.perda.MotivoPerdaService.MotivoDto::id)
+                            .findFirst().orElse(null), nome, true)).toList());
+        }
+        aplicar(e, s);
+        return EmpresaDto.de(e);
     }
 
     @Transactional(readOnly = true)
@@ -38,6 +109,38 @@ public class EmpresaService {
             e.setDocumento(so.isEmpty() ? null : so);
         }
         return EmpresaDto.de(e);
+    }
+
+    /** Limites de desconto na proposta sem aprovação (%). null = sem limite. */
+    public record Descontos(java.math.BigDecimal vendedor, java.math.BigDecimal gestor) { }
+
+    @Transactional(readOnly = true)
+    public Descontos descontos() {
+        Empresa e = daEmpresaLogada();
+        return new Descontos(e.getDescontoMaxVendedor(), e.getDescontoMaxGestor());
+    }
+
+    public Descontos salvarDescontos(Descontos d) {
+        for (java.math.BigDecimal v : new java.math.BigDecimal[]{d.vendedor(), d.gestor()}) {
+            if (v != null && (v.signum() < 0 || v.compareTo(java.math.BigDecimal.valueOf(100)) > 0)) {
+                throw new NegocioException(org.springframework.http.HttpStatus.BAD_REQUEST, "Desconto máximo vai de 0 a 100%.");
+            }
+        }
+        Empresa e = daEmpresaLogada();
+        e.setDescontoMaxVendedor(d.vendedor());
+        e.setDescontoMaxGestor(d.gestor());
+        return descontos();
+    }
+
+    /** Até quantos % o papel dá de desconto sem aprovação. null = sem limite (admin nunca tem). */
+    @Transactional(readOnly = true)
+    public java.math.BigDecimal limiteDesconto(tech.vantia.crm.usuario.Papel papel) {
+        Empresa e = daEmpresaLogada();
+        return switch (papel) {
+            case ADMIN -> null;
+            case GESTOR -> e.getDescontoMaxGestor();
+            default -> e.getDescontoMaxVendedor();
+        };
     }
 
     private Empresa daEmpresaLogada() {

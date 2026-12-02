@@ -25,7 +25,8 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain filtros(HttpSecurity http, JwtService jwt, UsuarioRepository usuarios,
-                                EmpresaRepository empresas) throws Exception {
+                                EmpresaRepository empresas, tech.vantia.crm.integracao.ChaveApiRepository chaves,
+                                tech.vantia.crm.integracao.ChaveApiService chaveService) throws Exception {
         http
             // API sem cookie de sessão (token no cabeçalho Authorization), então CSRF não se aplica.
             .csrf(c -> c.disable())
@@ -35,6 +36,7 @@ public class SecurityConfig {
                 .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)))
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/api/publico/**", "/actuator/health").permitAll()
+                .requestMatchers("/api/integracao/**").hasRole("INTEGRACAO")
                 .requestMatchers("/api/**").authenticated()
                 // Tela (HTML, CSS, JS, imagens) é pública; os dados só saem pela API.
                 .anyRequest().permitAll())
@@ -43,7 +45,7 @@ public class SecurityConfig {
                 res.setContentType("application/json;charset=UTF-8");
                 res.getWriter().write("{\"erro\":\"Entre na sua conta para continuar.\"}");
             }))
-            .addFilterBefore(new JwtFilter(jwt, usuarios, empresas), UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(new JwtFilter(jwt, usuarios, empresas, chaves, chaveService), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 }

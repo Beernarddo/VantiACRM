@@ -39,6 +39,13 @@ public class Usuario extends EntidadeDaEmpresa {
     @Column(name = "ultimo_acesso")
     private LocalDateTime ultimoAcesso;
 
+    /** Gestor da equipe desta pessoa (time). Nulo = sem time. */
+    @Column(name = "gestor_id")
+    private Long gestorId;
+
+    public Long getGestorId() { return gestorId; }
+    public void setGestorId(Long gestorId) { this.gestorId = gestorId; }
+
     protected Usuario() { }
 
     public Usuario(String nome, String email, String senhaHash, Papel papel) {

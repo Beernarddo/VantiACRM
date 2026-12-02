@@ -7,6 +7,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tech.vantia.crm.comum.NegocioException;
 import tech.vantia.crm.empresa.Empresa;
 import tech.vantia.crm.empresa.EmpresaRepository;
+import tech.vantia.crm.empresa.EmpresaService;
+import tech.vantia.crm.empresa.Segmento;
+import tech.vantia.crm.funil.FunilService;
 import tech.vantia.crm.tenant.TenantContext;
 import tech.vantia.crm.usuario.Papel;
 import tech.vantia.crm.usuario.Usuario;
@@ -29,11 +32,15 @@ public class AuthService {
     private final JwtService jwt;
     private final LimiteDeTentativas limite;
     private final TransactionTemplate tx;
+    private final FunilService funil;
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.vantia.crm.perda.MotivoPerdaService motivosPerda;
     /** Hash de mentira: o login com e-mail inexistente demora o mesmo que com senha errada. */
     private final String hashFalso;
 
     public AuthService(UsuarioRepository usuarios, EmpresaRepository empresas, PasswordEncoder encoder,
-                       JwtService jwt, LimiteDeTentativas limite, TransactionTemplate tx) {
+                       JwtService jwt, LimiteDeTentativas limite, TransactionTemplate tx, FunilService funil) {
+        this.funil = funil;
         this.usuarios = usuarios;
         this.empresas = empresas;
         this.encoder = encoder;
@@ -44,17 +51,29 @@ public class AuthService {
     }
 
     public Sessao cadastrar(String nomeEmpresa, String nome, String email, String senha) {
+        return cadastrar(nomeEmpresa, nome, email, senha, null);
+    }
+
+    /** segmento = modelo de partida (Segmento); vazio = Assinatura, o desenho original. */
+    public Sessao cadastrar(String nomeEmpresa, String nome, String email, String senha, String segmento) {
         SenhaPolitica.validar(senha);
+        Segmento seg = Segmento.de(segmento);
+        if (seg == null) throw new NegocioException(HttpStatus.BAD_REQUEST, "Tipo de negócio inválido.");
         String emailNorm = Usuario.normalizarEmail(email);
         return TenantContext.comoSistema(() -> tx.execute(s -> {
             if (usuarios.findByEmail(emailNorm).isPresent()) {
                 throw new NegocioException(HttpStatus.CONFLICT, "Este e-mail já tem uma conta. Entre com ele.");
             }
-            Empresa empresa = empresas.save(new Empresa(nomeEmpresa.trim()));
+            Empresa nova = new Empresa(nomeEmpresa.trim());
+            EmpresaService.aplicar(nova, seg);
+            Empresa empresa = empresas.save(nova);
             Usuario admin = new Usuario(nome.trim(), emailNorm, encoder.encode(senha), Papel.ADMIN);
             admin.setEmpresaId(empresa.getId());
             admin.setUltimoAcesso(LocalDateTime.now());
             usuarios.saveAndFlush(admin);
+            funil.criarPadrao(empresa.getId(), seg.etapas().stream()
+                    .map(e -> new FunilService.EtapaReq(null, e.nome(), e.probabilidade())).toList());
+            motivosPerda.criarPadrao(empresa.getId(), seg.motivosPerda());
             return new Sessao(jwt.gerar(admin.getId(), empresa.getId()), false);
         }));
     }

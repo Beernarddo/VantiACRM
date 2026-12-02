@@ -1,10 +1,18 @@
 import { api } from '../api.js';
-import { html, montar, aoEnviar, aviso, NOME_PAPEL } from '../ui.js';
+import { html, montar, aoEnviar, aviso, NOME_PAPEL, TEMAS, temaAtual, aplicarTema } from '../ui.js';
 
 export async function tela(el, ctx) {
     const u = ctx.eu.usuario;
     montar(el, html`
-        <div class="cabecalho"><div><h1>Minha conta</h1><p class="suave">${u.email} · ${NOME_PAPEL[u.papel]}</p></div></div>
+        <p class="suave">${u.email} · ${NOME_PAPEL[u.papel]}</p>
+        <div class="cartao">
+            <h2>Aparência</h2>
+            <p class="suave pequeno">Vale para este navegador.</p>
+            <div class="tipos" role="radiogroup" aria-label="Tema">
+                ${Object.entries(TEMAS).map(([k, nome]) => html`
+                    <label class="tipo"><input type="radio" name="tema" value="${k}" ${k === temaAtual() ? 'checked' : ''}><span>${nome}</span></label>`)}
+            </div>
+        </div>
         <div class="grade-2">
             <div class="cartao">
                 <h2>Seu nome</h2>
@@ -26,6 +34,10 @@ export async function tela(el, ctx) {
                 </form>
             </div>
         </div>`);
+    el.querySelectorAll('input[name=tema]').forEach(r => r.addEventListener('change', () => {
+        aplicarTema(r.value);
+        aviso('Tema: ' + TEMAS[r.value] + '.');
+    }));
     aoEnviar(el.querySelector('[data-nome]'), async d => {
         await api.put('/api/eu', d);
         aviso('Nome salvo.');

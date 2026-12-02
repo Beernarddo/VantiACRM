@@ -1,0 +1,37 @@
+package tech.vantia.crm.organizacao;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
+
+public interface OrganizacaoRepository extends JpaRepository<Organizacao, Long>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<Organizacao> {
+
+    @Query("select o from Organizacao o where o.id = :id")
+    Optional<Organizacao> buscar(@Param("id") Long id);
+
+    @Query("select o from Organizacao o where lower(o.nome) = :nome order by o.id")
+    java.util.List<Organizacao> porNome(@Param("nome") String nomeMinusculo);
+
+    @Query("select o from Organizacao o where o.documento = :doc order by o.id")
+    java.util.List<Organizacao> porDocumento(@Param("doc") String documento);
+
+    @Query(value = """
+            select o from Organizacao o left join fetch o.responsavel
+            where lower(o.nome) like :q or o.documento like :q or lower(coalesce(o.cidade, '')) like :q
+            order by lower(o.nome)""",
+           countQuery = """
+            select count(o) from Organizacao o
+            where lower(o.nome) like :q or o.documento like :q or lower(coalesce(o.cidade, '')) like :q""")
+    Page<Organizacao> pesquisar(@Param("q") String q, Pageable pagina);
+
+    @Query("select o from Organizacao o where o.responsavel.id = :id and o.periodicidade is not null")
+    java.util.List<Organizacao> comPeriodicidadeDe(@Param("id") Long responsavelId);
+
+    @Query("select o from Organizacao o where o.matrizId = :id order by lower(o.nome)")
+    java.util.List<Organizacao> filiais(@Param("id") Long matrizId);
+}

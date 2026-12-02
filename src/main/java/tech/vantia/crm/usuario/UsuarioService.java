@@ -44,6 +44,20 @@ public class UsuarioService {
         return new ComSenhaProvisoria(UsuarioDto.de(u), senha);
     }
 
+    /** Time: gestorId = id de um gestor ativo, ou 0 para tirar do time. null = não muda. */
+    public UsuarioDto definirGestor(Long id, Long gestorId) {
+        Usuario u = buscar(id);
+        if (gestorId == null) return UsuarioDto.de(u);
+        if (gestorId == 0) { u.setGestorId(null); return UsuarioDto.de(u); }
+        if (gestorId.equals(u.getId())) throw new NegocioException(HttpStatus.BAD_REQUEST, "A pessoa não pode ser gestora de si mesma.");
+        Usuario g = buscar(gestorId);
+        if (g.getPapel() != Papel.GESTOR || !g.isAtivo()) {
+            throw new NegocioException(HttpStatus.BAD_REQUEST, "Escolha um gestor ativo para o time.");
+        }
+        u.setGestorId(g.getId());
+        return UsuarioDto.de(u);
+    }
+
     public UsuarioDto atualizar(Long id, String nome, Papel papel, Boolean ativo) {
         Usuario u = buscar(id);
         UsuarioLogado eu = UsuarioLogado.atual();

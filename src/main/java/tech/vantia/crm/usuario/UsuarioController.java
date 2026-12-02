@@ -21,8 +21,9 @@ public class UsuarioController {
             @NotBlank(message = "Informe o e-mail.") @Email(message = "E-mail inválido.") @Size(max = 160) String email,
             @NotNull(message = "Escolha o papel.") Papel papel) { }
 
+    /** gestorId: gestor do time (0 = tirar do time; vazio = não muda). */
     public record AtualizarUsuarioReq(@Size(max = 120, message = "Nome muito longo.") String nome,
-                                      Papel papel, Boolean ativo) { }
+                                      Papel papel, Boolean ativo, Long gestorId) { }
 
     private final UsuarioService service;
 
@@ -36,6 +37,15 @@ public class UsuarioController {
         return service.listar();
     }
 
+    /** Nomes dos usuários ativos, para escolher responsável e filtrar (qualquer papel). */
+    @GetMapping("/resumo")
+    public List<tech.vantia.crm.comum.Ref> resumo() {
+        // Gestor com time só escolhe/filtra pessoas da própria equipe.
+        var escopo = tech.vantia.crm.auth.Acesso.Escopo.visivel();
+        return service.listar().stream().filter(UsuarioDto::ativo).filter(u -> escopo.inclui(u.id()))
+                .map(u -> new tech.vantia.crm.comum.Ref(u.id(), u.nome())).toList();
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('ADMIN')")
@@ -46,7 +56,8 @@ public class UsuarioController {
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public UsuarioDto atualizar(@PathVariable Long id, @Valid @RequestBody AtualizarUsuarioReq r) {
-        return service.atualizar(id, r.nome(), r.papel(), r.ativo());
+        service.atualizar(id, r.nome(), r.papel(), r.ativo());
+        return service.definirGestor(id, r.gestorId());
     }
 
     @PostMapping("/{id}/redefinir-senha")
