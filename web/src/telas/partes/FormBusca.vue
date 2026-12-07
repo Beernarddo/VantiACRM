@@ -12,7 +12,7 @@ import Formulario from '@/componentes/Formulario.vue';
 const props = defineProps({
     conexao: { type: Object, required: true },
     busca: { type: Object, default: null },
-    /** GET /api/conexoes/campos: { LEADS: { nome, campos: [{ campo, nome }] }, OPORTUNIDADES: {...} } */
+    /** GET /api/conexoes/campos: { LEADS: { nome, campos: [{ campo, nome }] }, OPORTUNIDADES: {...}, CONTATOS: {...}, CONTRATOS: {...} } */
     destinos: { type: Object, required: true },
 });
 const { fechar } = useModal();
@@ -50,13 +50,32 @@ const APELIDOS = {
     origem: ['origem', 'source'], titulo: ['titulo', 'nome', 'title'], empresa: ['empresa', 'razaosocial', 'cliente'],
     valor: ['valor', 'valortotal', 'total'], mensalidade: ['mensalidade', 'valormensal'], observacoes: ['observacoes', 'observacao', 'obs'],
     interesse: ['interesse', 'produto'], produto: ['produto'], campanha: ['campanha'],
+    // Contatos (pessoas dos clientes).
+    nome: ['nome', 'nomecontato', 'contatonome', 'contato', 'pessoa', 'name'], celular: ['celular', 'whatsapp', 'mobile', 'cel'],
+    ramal: ['ramal', 'extensao'], cargo: ['cargo', 'funcao'], departamento: ['departamento', 'setor', 'area', 'rotulo'],
+    papeis: ['papeis', 'papel', 'tipos', 'tipo'], papelLegal: ['papellegal', 'legal'], papelCobranca: ['papelcobranca', 'cobranca'],
+    papelAutorizacao: ['papelautorizacao', 'autorizacao'], papelInstalacao: ['papelinstalacao', 'instalacao'],
+    // Contratos.
+    numero: ['numero', 'numerocontrato', 'contrato'], valorMensal: ['valormensal', 'mensalidade', 'valor'],
+    valorInstalacao: ['valorinstalacao', 'instalacao', 'taxainstalacao'], quantidade: ['quantidade', 'qtd', 'qtde'],
+    dataInicio: ['datainicio', 'inicio', 'ativacao', 'dataativacao'], prazoMeses: ['prazomeses', 'prazo', 'meses', 'vigencia'],
+    renovacaoAutomatica: ['renovacaoautomatica', 'renovaautomatico', 'renovacao'],
+    dataFim: ['datafim', 'fim', 'encerramento', 'dataencerramento', 'datacancelamento'],
 };
 const chave = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 function sugerir(encontrados) {
+    // Primeiro os de nome igual; os apelidos não pegam um campo de lá que já tem dono de nome igual
+    // (com "telefone" e "celular" dos dois lados, o celular de lá não vai parar também no telefone).
+    const comDono = new Set();
+    for (const c of campos.value) {
+        const igual = encontrados.find(e => chave(e) === chave(c.campo));
+        if (!igual) continue;
+        comDono.add(igual);
+        if (!f.mapa[c.campo]) f.mapa[c.campo] = igual;
+    }
     for (const c of campos.value) {
         if (f.mapa[c.campo]) continue;
-        const nomes = [chave(c.campo), ...(APELIDOS[c.campo] || [])];
-        const achado = nomes.map(n => encontrados.find(e => chave(e) === n)).find(Boolean);
+        const achado = (APELIDOS[c.campo] || []).map(n => encontrados.find(e => chave(e) === n && !comDono.has(e))).find(Boolean);
         if (achado) f.mapa[c.campo] = achado;
     }
 }

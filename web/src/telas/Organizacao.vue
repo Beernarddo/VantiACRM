@@ -20,6 +20,7 @@ import BlocoAnexos from '@/componentes/BlocoAnexos.vue';
 import TabelaOps from './partes/TabelaOps.vue';
 import FormMatriz from './partes/FormMatriz.vue';
 import ContratosCliente from './partes/ContratosCliente.vue';
+import FaturamentoCliente from './partes/FaturamentoCliente.vue';
 
 const props = defineProps({ params: { type: Array, default: () => [] } });
 const app = inject('app');
@@ -142,6 +143,8 @@ async function excluir() {
             </section>
 
             <ContratosCliente :organizacao-id="id" @mudou="recarregar" />
+
+            <FaturamentoCliente :organizacao-id="id" />
 
             <section class="cartao">
                 <div class="cabecalho" style="margin-bottom:8px"><h2 style="margin:0">Contatos do cliente</h2>

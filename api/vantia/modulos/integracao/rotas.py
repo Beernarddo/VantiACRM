@@ -89,8 +89,13 @@ def importar_oportunidades(arquivo: UploadFile | None = File(None), criar_etapas
 
 
 @r_importacao.get("/modelo/{tipo}")
-def modelo(tipo: str):
-    """Planilha modelo (abre direto no Excel: ponto e vírgula + BOM UTF-8)."""
+def modelo(tipo: str, formato: str = Query("csv")):
+    """Planilha modelo. `formato=xlsx`: Excel formatado, com instruções e listas de escolha da empresa.
+    Sem o parâmetro: CSV simples (ponto e vírgula + BOM UTF-8), como sempre foi."""
+    if formato.lower() == "xlsx":
+        nome, conteudo = importacao.modelo_excel(tipo)
+        return Response(conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
     nome, csv = importacao.modelo(tipo)
     return Response(("﻿" + csv).encode("utf-8"), media_type="text/csv;charset=UTF-8",
                     headers={"Content-Disposition": f'attachment; filename="{nome}"'})

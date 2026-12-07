@@ -230,9 +230,11 @@ def test_api_de_oportunidades_acha_empresa_etapa_e_status(cliente, conta):
 
 
 def test_importacao_recusa_arquivo_que_nao_serve(conta):
-    assert conta.post("/api/importacao/leads").json() == {"erro": "Escolha um arquivo .csv."}
+    assert conta.post("/api/importacao/leads").json() == {"erro": "Escolha a planilha (.xlsx ou .csv)."}
     r = importar(conta, "/api/importacao/leads", bytes([1, 2]), "planilha.xlsx")
-    assert r.status_code == 400 and "Salve a planilha como CSV" in r.json()["erro"]
+    assert r.status_code == 400 and "Não consegui abrir essa planilha" in r.json()["erro"]
+    r = importar(conta, "/api/importacao/leads", bytes([1, 2]), "planilha.xls")
+    assert r.status_code == 400 and "formato antigo do Excel" in r.json()["erro"]
     r = importar(conta, "/api/importacao/leads", b"Razao social\n")
     assert r.json() == {"erro": "A planilha precisa de uma linha de títulos e pelo menos uma linha de dados."}
     r = importar(conta, "/api/importacao/oportunidades", b"Abc;Def\n1;2\n")
@@ -290,3 +292,42 @@ def test_vendedor_importa_so_para_si_e_nao_sobrescreve_outros(cliente, conta):
     # Vendedor é sempre o responsável pelo que importa, mesmo pedindo outro.
     assert [x["razaoSocial"] for x in v1.get("/api/leads").json()["itens"]] == ["Do vendedor 1"]
     assert v2.get("/api/leads").json()["total"] == 1
+
+
+def test_modelo_em_excel_vem_pronto_e_volta_sem_converter(conta):
+    """O modelo .xlsx traz instruções, listas da empresa e exemplos que a importação pula; preenchido, entra direto."""
+    import io
+
+    from openpyxl import load_workbook
+
+    for tipo, aba in (("leads", "Leads"), ("oportunidades", "Oportunidades")):
+        m = conta.get(f"/api/importacao/modelo/{tipo}?formato=xlsx")
+        assert m.status_code == 200 and m.headers["content-disposition"] == f'attachment; filename="modelo-{tipo}.xlsx"'
+        wb = load_workbook(io.BytesIO(m.content))
+        assert wb.sheetnames[0] == aba and "Como preencher" in wb.sheetnames
+        ws = wb[aba]
+        assert ws["A1"].value == "Código externo" and ws["A2"].value == "EXEMPLO-1" and ws.freeze_panes == "A2"
+        assert ws["B1"].comment is not None and len(ws.data_validations.dataValidation) >= 2  # listas de escolha
+        # Enviado como veio (só exemplos): não cria nada e explica.
+        r = importar(conta, f"/api/importacao/{tipo}", m.content, f"modelo-{tipo}.xlsx")
+        assert r.status_code == 400 and "só tem as linhas de exemplo" in r.json()["erro"]
+
+    # A lista de responsáveis é a da própria empresa.
+    wb = load_workbook(io.BytesIO(conta.get("/api/importacao/modelo/leads?formato=xlsx").content))
+    assert conta.email in [c.value for c in wb["Listas"]["B"]] + [c.value for c in wb["Listas"]["A"]]
+
+    # Preenchendo abaixo dos exemplos (CNPJ e telefone como o Excel guarda: número), entra certo e sem duplicar.
+    ws = wb["Leads"]
+    ws.append(["LD-9", "Padaria Central LTDA", 12345678000190, "Joana Lima", 11999990000, "joana@padaria.com", "Link dedicado", "Novo",
+               "Black Friday", "Site", "Pediu contato à tarde", None])
+    ws.append([None, "Oficina do Zé", None, None, None, None, None, None, None, None, None, None])
+    saida = io.BytesIO()
+    wb.save(saida)
+    r = importar(conta, "/api/importacao/leads", saida.getvalue(), "meus-leads.xlsx").json()
+    assert (r["criados"], r["atualizados"], r["erros"]) == (2, 0, 0), r
+    leads = {l["razaoSocial"]: l for l in conta.get("/api/leads").json()["itens"]}
+    assert set(leads) == {"Padaria Central LTDA", "Oficina do Zé"}
+    padaria = leads["Padaria Central LTDA"]
+    assert (padaria["cnpj"], padaria["telefone"], padaria["codigoExterno"], padaria["campanha"]) == ("12345678000190", "11999990000", "LD-9", "Black Friday")
+    r = importar(conta, "/api/importacao/leads", saida.getvalue(), "meus-leads.xlsx").json()
+    assert (r["criados"], r["atualizados"]) == (1, 1)  # o que tem código atualiza; o sem código entra de novo

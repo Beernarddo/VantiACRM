@@ -225,6 +225,9 @@ def pesquisar(f: Filtro, pagina: int | None) -> dict:
 
     p = paginar(_consulta(f), pagina, dto)
     contratos.resumir_na_carteira(p["itens"])  # contratosAtivos e valorMensalContratos de cada cliente da página
+    from vantia.modulos.faturamento import servico as faturamentos  # idem: o módulo de faturamento usa este
+
+    faturamentos.resumir_na_carteira(p["itens"])  # faturamentoUltimoMes, faturamentoMesAnterior e a variação
     return p
 
 
@@ -517,6 +520,9 @@ def mesclar(principal_id: int, duplicado_id: int | None) -> dict:
     _mover(OrganizacaoAlteracao, d, p)
     n_anexos = _mover(Anexo, d, p)
     _mover(Contrato, d, p)  # sem isto os contratos do duplicado seriam apagados junto com ele (on delete cascade)
+    from vantia.modulos.faturamento import servico as faturamentos  # importa aqui: o módulo de faturamento usa este
+
+    faturamentos.juntar_clientes(d, p)  # o faturamento também (somando onde os dois têm o mesmo mês)
 
     # Completa o que o principal não tem.
     for atributo in ("nome_fantasia", "segmento", "telefone", "email", "site", "endereco", "cidade", "uf",

@@ -18,8 +18,8 @@ const arquivo = ref(null);
 const r = ref(null);          // resultado da última importação
 const gravou = ref(false);   // algo já foi gravado nesta janela?
 
-function baixarModelo() {
-    api.baixar('/api/importacao/modelo/' + nome, `modelo-${nome}.csv`).catch(e => aviso(e.message, 'erro'));
+function baixarModelo(formato = 'xlsx') {
+    api.baixar(`/api/importacao/modelo/${nome}${formato === 'xlsx' ? '?formato=xlsx' : ''}`, `modelo-${nome}.${formato}`).catch(e => aviso(e.message, 'erro'));
 }
 
 async function importar() {
@@ -36,12 +36,16 @@ async function importar() {
 <template>
     <Modal :cancelado="() => gravou">
         <h2>Importar {{ nome }}</h2>
-        <p class="suave pequeno">Planilha em <strong>CSV</strong> (no Excel: Arquivo &gt; Salvar como &gt; CSV). A primeira linha tem os títulos das colunas.
-            Registro com o mesmo <strong>código externo</strong> é atualizado, não duplicado.</p>
-        <p class="pequeno"><button class="link" type="button" @click="baixarModelo">Baixar planilha modelo</button> ·
+        <ol class="passos-importar suave pequeno">
+            <li><strong>Baixe a planilha modelo</strong> e preencha no Excel: ela já vem com as colunas certas, exemplos e listas de escolha.</li>
+            <li><strong>Salve e envie aqui</strong>, do jeito que está (.xlsx). Não precisa converter.</li>
+            <li>Registro com o mesmo <strong>código externo</strong> é atualizado, não duplicado. Linha com erro é mostrada abaixo, e as outras entram.</li>
+        </ol>
+        <p class="pequeno"><button class="botao secundario mini" type="button" @click="baixarModelo('xlsx')">Baixar planilha modelo (Excel)</button>
+            <button class="link" type="button" style="margin-left:10px" @click="baixarModelo('csv')">modelo em CSV</button> ·
             <button class="link" type="button" @click="abrirModal(MostrarLayout, { qual: nome })">Ver os campos</button></p>
         <Formulario :acao="importar" v-slot="{ enviando }">
-            <div class="campo"><label for="imp-arq">Arquivo .csv</label><input id="imp-arq" ref="arquivo" name="arquivo" type="file" accept=".csv,text/csv" required></div>
+            <div class="campo"><label for="imp-arq">Planilha (.xlsx ou .csv)</label><input id="imp-arq" ref="arquivo" name="arquivo" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
             <div>
                 <div v-if="r" class="resultado-importacao">
                     <div class="indicadores tres" style="margin-bottom:12px">
@@ -63,3 +67,8 @@ async function importar() {
         </Formulario>
     </Modal>
 </template>
+
+<style scoped>
+.passos-importar { margin: 0 0 12px; padding-left: 20px; }
+.passos-importar li { margin: 4px 0; }
+</style>

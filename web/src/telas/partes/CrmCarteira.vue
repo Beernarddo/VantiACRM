@@ -16,6 +16,7 @@ import { equipe } from '@/util/dados.js';
 import { formOrganizacao } from '@/util/formularios.js';
 import Selo from '@/componentes/Selo.vue';
 import Paginacao from '@/componentes/Paginacao.vue';
+import { mesCurto, pctTexto, sentido } from './faturamento-comum.js';
 
 defineProps({ params: { type: Array, default: () => [] } });
 const app = inject('app');
@@ -97,7 +98,7 @@ async function novo() {
         <template v-if="r.itens.length">
             <div class="tabela-rolagem alta"><table>
                 <thead><tr><th>Cliente</th><th class="opcional">Responsável</th><th>Situação</th><th>Farol</th>
-                    <th class="opcional">Contratos</th><th class="opcional">Status pós-venda</th><th>Último contato</th><th class="opcional">Periodicidade</th></tr></thead>
+                    <th class="opcional">Contratos</th><th class="opcional num">Faturamento</th><th class="opcional">Status pós-venda</th><th>Último contato</th><th class="opcional">Periodicidade</th></tr></thead>
                 <tbody>
                     <tr v-for="c in r.itens" :key="c.id" class="clicavel" :data-id="c.id" @click="abrir($event, c)">
                         <td><a class="forte" :href="'#/organizacao/' + c.id">{{ c.nome }}</a><div class="suave pequeno">{{ cnpjFmt(c.documento) || c.nomeFantasia || '' }}</div></td>
@@ -106,6 +107,11 @@ async function novo() {
                         <td><Selo tipo="farol" :valor="c.farol" /></td>
                         <!-- contratosAtivos vem null quando o cliente é de outro vendedor (quem vê não cuida dele). -->
                         <td class="opcional" data-contratos><template v-if="c.contratosAtivos">{{ c.contratosAtivos }} ativo{{ c.contratosAtivos === 1 ? '' : 's' }}<div class="suave pequeno">{{ reais(c.valorMensalContratos) }}/mês</div></template><span v-else class="suave">—</span></td>
+                        <!-- O último mês com faturamento do cliente e a variação contra o mês anterior (null = sem dado ou cliente de outro vendedor). -->
+                        <td class="opcional num" data-faturamento><template v-if="c.faturamentoUltimoMes != null">{{ reais(c.faturamentoUltimoMes) }}
+                            <div class="pequeno"><span class="suave">{{ mesCurto(c.faturamentoMes) }}</span><template v-if="c.faturamentoVariacaoPct != null">{{ ' ' }}<span
+                                :class="sentido(c.faturamentoVariacaoPct).classe" :title="'Mês anterior: ' + reais(c.faturamentoMesAnterior)"><span aria-hidden="true">{{ sentido(c.faturamentoVariacaoPct).seta }}</span><span
+                                class="so-leitor">{{ sentido(c.faturamentoVariacaoPct).lido }} </span> {{ pctTexto(c.faturamentoVariacaoPct) }}</span></template></div></template><span v-else class="suave">—</span></td>
                         <td class="opcional"><template v-if="c.statusPosVenda">{{ c.statusPosVenda }}</template><span v-else class="suave">—</span></td>
                         <td><template v-if="c.ultimoContato">{{ data(c.ultimoContato) }}</template><span v-else class="suave">nunca</span></td>
                         <td class="opcional"><template v-if="c.periodicidade">{{ c.periodicidade }}</template><span v-else class="suave">—</span></td>

@@ -18,7 +18,7 @@ class ConexaoReq(Req):
 
 
 class BuscaReq(Req):
-    destino: str | None = None  # LEADS ou OPORTUNIDADES
+    destino: str | None = None  # uma das chaves de servico.DESTINOS (LEADS, OPORTUNIDADES, CONTATOS, CONTRATOS...)
     caminho: str | None = None
     lista_em: str | None = None
     mapa: dict[str, str | None] | None = None

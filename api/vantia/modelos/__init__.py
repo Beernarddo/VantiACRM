@@ -22,6 +22,7 @@ from vantia.modelos.contato import Contato
 from vantia.modelos.contrato import Contrato, ContratoStatus
 from vantia.modelos.distribuicao import RegraDistribuicao, RegraDistribuicaoCampo
 from vantia.modelos.empresa import CampoPersonalizacao, Empresa, Personalizacao, Segmento, SegmentoEtapa
+from vantia.modelos.faturamento import Faturamento
 from vantia.modelos.funil import Etapa
 from vantia.modelos.integracao import ChaveApi
 from vantia.modelos.lead import Lead, LeadStatus, RegraPontuacao, RegraPontuacaoOperador
@@ -52,6 +53,7 @@ MODELOS = (
     Meta, EventoOportunidade, HistoricoOportunidade, Oportunidade, Organizacao, MotivoPerda,
     AjustePrevisao, ItemOportunidade, Produto, TabelaPreco, OrganizacaoAlteracao, Relacionamento, Usuario,
     Contrato,  # nasceu no Vantia (não veio do Java): o que o cliente tem contratado
+    Faturamento,  # também do Vantia: quanto o cliente pagou em cada mês
 )
 
 __all__ = [
@@ -63,6 +65,7 @@ __all__ = [
     "Canal", "CanalTipo", "Mensagem", "MensagemDirecao", "MensagemStatus",
     "Contato",
     "Contrato", "ContratoStatus",
+    "Faturamento",
     "RegraDistribuicao", "RegraDistribuicaoCampo",
     "CampoPersonalizacao", "Empresa", "Personalizacao", "Segmento", "SegmentoEtapa",
     "Etapa",

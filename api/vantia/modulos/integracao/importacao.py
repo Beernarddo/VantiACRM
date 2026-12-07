@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from fastapi import UploadFile
 
-from vantia.modulos.integracao import leitor_csv, texto
+from vantia.modulos.integracao import leitor_csv, planilha_excel, texto
 from vantia.nucleo.erros import invalido
 
 TAMANHO_MAXIMO = 5 * 1024 * 1024
@@ -69,6 +69,24 @@ _MODELO_OPORTUNIDADES = (
     "joana@padaria.com;Link dedicado;Nova venda;Proposta;Aberta;;1.200,00;500,00;14.900,00;31/12/2026;Site;\n")
 
 
+def modelo_excel(tipo: str) -> tuple[str, bytes]:
+    """(nome do arquivo, conteúdo) do modelo em Excel, com as listas da empresa de quem pede: etapas do funil,
+    tipos de oportunidade e os e-mails dos usuários ativos."""
+    from sqlalchemy import select
+
+    from vantia.modelos import Etapa, Usuario
+    from vantia.modulos.empresa import servico as empresas
+    from vantia.nucleo.db import db
+
+    tipo = "oportunidades" if tipo == "oportunidades" else "leads"
+    listas = {
+        "etapas": [e.nome for e in db().execute(select(Etapa).order_by(Etapa.ordem, Etapa.id)).scalars()],
+        "tipos": list((empresas.minha().get("personalizacao") or {}).get("tipos") or []),
+        "responsaveis": [u.email for u in db().execute(select(Usuario).where(Usuario.ativo.is_(True)).order_by(Usuario.nome)).scalars()],
+    }
+    return f"modelo-{tipo}.xlsx", planilha_excel.gerar_modelo(tipo, listas)
+
+
 def modelo(tipo: str) -> tuple[str, str]:
     """(nome do arquivo, conteúdo) da planilha modelo. Qualquer tipo que não seja "oportunidades" é o de leads."""
     if tipo == "oportunidades":
@@ -85,13 +103,14 @@ class Planilha:
 def ler(arquivo: UploadFile | None, colunas: dict[str, str]) -> Planilha:
     conteudo = b"" if arquivo is None else arquivo.file.read(TAMANHO_MAXIMO + 1)
     if not conteudo:
-        raise invalido("Escolha um arquivo .csv.")
+        raise invalido("Escolha a planilha (.xlsx ou .csv).")
     if len(conteudo) > TAMANHO_MAXIMO:
         raise invalido("Arquivo maior que 5 MB. Divida em partes.")
     nome = (arquivo.filename or "").lower()
-    if nome.endswith((".xlsx", ".xls")):
-        raise invalido("Salve a planilha como CSV no Excel (Arquivo > Salvar como > CSV) e envie de novo.")
-    bruto = leitor_csv.ler(conteudo)
+    if nome.endswith(".xls"):
+        raise invalido("Esse é o formato antigo do Excel (.xls). Salve como .xlsx (Arquivo > Salvar como) e envie de novo.")
+    # .xlsx é um arquivo zip (começa com PK): vale o conteúdo, não só o nome.
+    bruto = planilha_excel.ler(conteudo) if nome.endswith(".xlsx") or conteudo[:2] == b"PK" else leitor_csv.ler(conteudo)
     if len(bruto) < 2:
         raise invalido("A planilha precisa de uma linha de títulos e pelo menos uma linha de dados.")
 
@@ -107,10 +126,16 @@ def ler(arquivo: UploadFile | None, colunas: dict[str, str]) -> Planilha:
         raise invalido("Nenhuma coluna reconhecida. Baixe a planilha modelo e use os mesmos títulos.")
     linhas = []
     for linha in bruto[1:]:
+        # As linhas de exemplo da planilha modelo (código começando por EXEMPLO) não são dados do cliente.
+        if "codigoExterno" in campos and len(linha) > campos.index("codigoExterno") \
+                and linha[campos.index("codigoExterno")].strip().upper().startswith(planilha_excel.PREFIXO_EXEMPLO):
+            continue
         m: dict[str, str] = {}
         for campo, valor in zip(campos, linha):
             # Duas colunas para o mesmo campo: vale a primeira.
             if campo is not None and campo not in m:
                 m[campo] = valor
         linhas.append(m)
+    if not linhas:
+        raise invalido("A planilha só tem as linhas de exemplo. Preencha a partir da linha 2 e envie de novo.")
     return Planilha(linhas, ignoradas)

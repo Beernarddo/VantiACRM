@@ -19,6 +19,12 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from sqlalchemy import text
 
+from vantia.modulos.contato import recebimento as contatos_recebidos
+from vantia.modulos.contato.recebimento import ContatoEntrada
+from vantia.modulos.contrato import recebimento as contratos_recebidos
+from vantia.modulos.contrato.recebimento import ContratoEntrada
+from vantia.modulos.faturamento import recebimento as faturamento_recebido
+from vantia.modulos.faturamento.recebimento import FaturamentoEntrada
 from vantia.modulos.integracao import recebimento
 from vantia.modulos.integracao.recebimento import LeadEntrada, OportunidadeEntrada
 from vantia.modulos.webhooks.servico import _auditar, _endereco_publico
@@ -52,6 +58,25 @@ DESTINOS: dict[str, dict] = {
         ("valor", "Valor total"), ("previsaoFechamento", "Previsão de fechamento"),
         ("dataFechamento", "Data de fechamento (quando foi ganha ou perdida)"), ("origem", "Origem"),
         ("responsavel", "Responsável (e-mail ou nome do usuário)")]},
+    "CONTATOS": {"nome": "Contatos (pessoas dos clientes)", "modelo": ContatoEntrada, "gravar": contatos_recebidos.contatos, "campos": [
+        ("codigoExterno", "Código no outro sistema (evita duplicar)"), ("nome", "Nome da pessoa"),
+        ("empresa", "Empresa (cliente)"), ("cnpj", "CNPJ"), ("email", "E-mail"), ("telefone", "Telefone fixo"),
+        ("celular", "Celular"), ("ramal", "Ramal"), ("cargo", "Cargo"), ("departamento", "Departamento / setor"),
+        ("papeis", "Papéis (Legal, Cobrança, Autorização, Instalação)"), ("papelLegal", "É o contato legal? (sim/não)"),
+        ("papelCobranca", "É o contato de cobrança? (sim/não)"), ("papelAutorizacao", "É o contato de autorização? (sim/não)"),
+        ("papelInstalacao", "É o contato de instalação? (sim/não)"), ("observacoes", "Observações"),
+        ("responsavel", "Responsável (e-mail ou nome do usuário)")]},
+    "CONTRATOS": {"nome": "Contratos", "modelo": ContratoEntrada, "gravar": contratos_recebidos.contratos, "campos": [
+        ("codigoExterno", "Código no outro sistema (evita duplicar)"), ("empresa", "Empresa (cliente)"), ("cnpj", "CNPJ"),
+        ("numero", "Número do contrato"), ("produto", "Produto contratado"), ("valorMensal", "Valor mensal"),
+        ("valorInstalacao", "Instalação / valor único"), ("quantidade", "Quantidade"), ("dataInicio", "Data de início (ativação)"),
+        ("prazoMeses", "Prazo em meses"), ("renovacaoAutomatica", "Renova sozinho? (sim/não)"),
+        ("status", "Status (Ativo, Encerrado ou Cancelado)"), ("dataFim", "Data de encerramento"),
+        ("observacoes", "Observações")]},
+    "FATURAMENTO": {"nome": "Faturamento mensal", "modelo": FaturamentoEntrada, "gravar": faturamento_recebido.faturamentos, "campos": [
+        ("empresa", "Empresa (cliente)"), ("cnpj", "CNPJ"), ("mes", "Mês (ex.: 2026-07 ou 07/2026)"),
+        ("valor", "Valor faturado no mês"), ("contrato", "Contrato (número ou código no outro sistema)"),
+        ("origem", "Origem")]},
 }
 
 
@@ -93,7 +118,11 @@ def _caminhos(item, prefixo: str = "", nivel: int = 0) -> list[str]:
 
 
 def _como_texto(v) -> str | None:
-    if v is None or isinstance(v, (dict, list)):
+    if isinstance(v, list):
+        # Lista de valores simples (ex.: os papéis do contato) vira texto separado por vírgula.
+        partes = [_como_texto(x) for x in v if not isinstance(x, (dict, list))]
+        return ", ".join(p for p in partes if p) or None
+    if v is None or isinstance(v, dict):
         return None
     if isinstance(v, bool):
         return "sim" if v else "não"
@@ -316,7 +345,7 @@ def testar(cid: int, caminho: str | None, lista_em: str | None) -> dict:
 
 
 def _validar_busca(d: dict) -> dict:
-    destino = um_de(exigir(texto(d.get("destino")), "Escolha o que trazer (leads ou oportunidades)."), DESTINOS, "Destino inválido.")
+    destino = um_de(exigir(texto(d.get("destino")), "Escolha o que trazer (leads, oportunidades, contatos, contratos ou faturamento)."), DESTINOS, "Destino inválido.")
     caminho = max_tam(exigir(texto(d.get("caminho")), "Informe o endereço que devolve a lista (ex.: /api/leads)."), 500, "Endereço muito longo.")
     lista_em = max_tam(texto(d.get("lista_em")), 120, "Campo da lista muito longo.")
     aceitos = {c for c, _ in DESTINOS[destino]["campos"]}
@@ -329,6 +358,8 @@ def _validar_busca(d: dict) -> dict:
     obrigatorio = "razaoSocial" if destino == "LEADS" else None
     if obrigatorio and obrigatorio not in mapa:
         raise invalido("Ligue o campo \"Empresa / razão social\": sem ele o lead não é criado.")
+    if destino == "CONTATOS" and not {"nome", "telefone", "celular"} & mapa.keys():
+        raise invalido("Ligue o nome, o telefone ou o celular: sem um deles o contato não é criado.")
     # Criar etapas só faz sentido para oportunidades (lead não tem etapa).
     return {"d": destino, "c": caminho, "l": lista_em, "m": json.dumps(mapa, ensure_ascii=False), "au": bool(d.get("automatica")),
             "ce": destino == "OPORTUNIDADES" and bool(d.get("criar_etapas"))}

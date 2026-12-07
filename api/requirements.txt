@@ -10,5 +10,6 @@ cryptography==44.0.0
 python-multipart==0.0.20
 httpx==0.28.1
 segno==1.6.1
+openpyxl==3.1.5
 pywebpush==2.0.3
 pytest==8.3.4

@@ -84,7 +84,7 @@ async function excluirBusca(b) {
             <button v-if="!erro" class="botao" type="button" @click="nova">Nova conexão</button>
         </div>
         <p class="suave pequeno">Se a sua empresa já usa outro sistema (um CRM, um ERP) e ele tem API, cadastre aqui o endereço e o acesso:
-            o Vantia entra nele e <strong>busca</strong> os leads e as oportunidades. Você diz qual campo de lá vira qual campo daqui.
+            o Vantia entra nele e <strong>busca</strong> os leads, as oportunidades, os contatos dos clientes e os contratos. Você diz qual campo de lá vira qual campo daqui.
             O Vantia só lê: não altera nada no outro sistema.</p>
         <p v-if="erro" class="suave">Não foi possível carregar as conexões: {{ erro }}</p>
         <p v-else-if="!conexoes.length" class="suave">Nenhuma conexão ainda. Crie uma para trazer os dados do sistema que você já usa.</p>

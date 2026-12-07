@@ -14,10 +14,13 @@ import GraficoEvolucao from './partes/GraficoEvolucao.vue';
 import { estado, pref, guardar, PADRAO, SERIES, TRECHO, rotuloTrecho } from './partes/relatorios-comum.js';
 
 const Inspecao = defineAsyncComponent(() => import('./partes/Inspecao.vue'));
+const RelatorioFaturamento = defineAsyncComponent(() => import('./partes/RelatorioFaturamento.vue'));
 
 const props = defineProps({ params: { type: Array, default: () => [] } });
 const sessao = useSessao();
 const inspecao = props.params[0] === 'inspecao' && sessao.temModulo('previsao');
+/** #/relatorios/faturamento: sub-tela própria (partes/RelatorioFaturamento.vue), como a inspeção. */
+const faturamento = props.params[0] === 'faturamento';
 
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function periodos() {
@@ -85,7 +88,7 @@ async function buscar() {
     campoAte.value = estado.ate;
     return dados;
 }
-const r = ref(inspecao ? null : await buscar());
+const r = ref(inspecao || faturamento ? null : await buscar());
 /** Trocar ordem ou gráfico não vai ao servidor; só o período. */
 async function recarregar() {
     try { r.value = await buscar(); } catch (e) { aviso(e.message, 'erro'); }
@@ -157,6 +160,7 @@ function baixarCsv() {
 
 <template>
     <Inspecao v-if="inspecao" :params="params.slice(1)" />
+    <RelatorioFaturamento v-else-if="faturamento" />
     <template v-else>
         <div class="cabecalho">
             <div><h1>Relatórios</h1><p class="suave">Vendas de {{ data(r.de) }} a {{ data(r.ate) }}</p></div>

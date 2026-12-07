@@ -48,6 +48,8 @@ class Contato(DaEmpresa, Base):
     atualizado_em: Mapped[dt.datetime] = mapped_column(DateTime, default=agora)
     # Valores dos campos personalizados (JSON {"<id do campo>": valor}).
     extras: Mapped[str | None] = mapped_column(String(8000))
+    # Id do contato no outro sistema: a importação atualiza em vez de duplicar.
+    codigo_externo: Mapped[str | None] = mapped_column(String(80))
 
     organizacao: Mapped["Organizacao | None"] = relationship(foreign_keys=[organizacao_id])
     responsavel: Mapped["Usuario | None"] = relationship(foreign_keys=[responsavel_id])

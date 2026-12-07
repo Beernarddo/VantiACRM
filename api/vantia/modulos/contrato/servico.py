@@ -12,9 +12,9 @@ import calendar
 import datetime as dt
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
-from vantia.modelos import Contrato, ContratoStatus, Organizacao, Produto
+from vantia.modelos import Contrato, ContratoStatus, Faturamento, Organizacao, Produto
 from vantia.modulos.auditoria.servico import anotar
 from vantia.modulos.organizacao import servico as organizacoes
 from vantia.nucleo.acesso import eu, ve_tudo
@@ -218,6 +218,9 @@ def atualizar(id_: int, r: ContratoReq, *, organizacao: Organizacao | None = Non
     if organizacao is not None and organizacao.id != o.id:
         _exigir_acesso(organizacao)
         c.organizacao_id, o = organizacao.id, organizacao
+        # O que este contrato faturou acompanha o contrato para o cliente novo.
+        db().execute(update(Faturamento).where(Faturamento.contrato_id == c.id).values(organizacao_id=organizacao.id)
+                     .execution_options(synchronize_session=False))
     antes = c.status
     c.produto = r.produto.strip()
     _preencher(c, r)

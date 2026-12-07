@@ -36,6 +36,23 @@ async function buscar() {
 function digitou() { clearTimeout(relogio); relogio = setTimeout(buscar, 300); }
 if (q.value) buscar();
 
+// ---------- sem nada digitado: os clientes da base já aparecem ----------
+/** { itens, total, pagina, totalPaginas } de /api/organizacoes (só clientes ativos, em ordem alfabética). */
+const base = ref(null);
+const carregandoMais = ref(false);
+async function carregarBase(pagina = 0) {
+    try {
+        const p = await api.get('/api/organizacoes?situacao=CLIENTE&pagina=' + pagina);
+        base.value = pagina === 0 ? p : { ...p, itens: [...base.value.itens, ...p.itens] };
+    } catch (e) { if (pagina > 0) aviso(e.message, 'erro'); }   // a busca continua funcionando sem a lista
+}
+async function maisClientes() {
+    carregandoMais.value = true;
+    await carregarBase(base.value.pagina + 1);
+    carregandoMais.value = false;
+}
+carregarBase();
+
 const nada = computed(() => !r.value.clientes.length && !r.value.leads.length && !r.value.contatos.length);
 const pareceCnpj = computed(() => r.value.q.replace(/\D/g, '').length === 14);
 const junta = (...partes) => partes.filter(Boolean).join(' · ');
@@ -122,5 +139,28 @@ async function abrirLead(l) {
                 </ul>
             </section>
         </template>
+
+        <!-- Nada digitado ainda: a lista dos clientes da base, para já ver quem é de quem sem precisar buscar. -->
+        <section v-else-if="base && base.itens.length" class="cartao" data-clientes-base>
+            <h2>Clientes da base <span class="suave pequeno">{{ base.total }}</span></h2>
+            <p class="suave pequeno" style="margin-top:-6px">Clientes ativos em ordem alfabética. Digite acima para achar também leads e contatos.</p>
+            <div class="tabela-rolagem"><table>
+                <thead><tr><th>Cliente</th><th>Situação</th><th class="opcional">Farol</th><th class="opcional">Responsável</th><th class="opcional">Último contato</th></tr></thead>
+                <tbody>
+                    <tr v-for="c in base.itens" :key="c.id" class="clicavel" @click="abrirCliente($event, c)">
+                        <td><a class="forte" :href="'#/organizacao/' + c.id">{{ c.nome }}</a>
+                            <div class="suave pequeno">{{ junta(c.nomeFantasia, cnpjFmt(c.documento), c.telefone) }}</div></td>
+                        <td><Selo tipo="situacao" :valor="c.situacao" /></td>
+                        <td class="opcional"><Selo tipo="farol" :valor="c.farol" /></td>
+                        <td class="opcional"><template v-if="c.responsavel?.nome">{{ c.responsavel.nome }}</template><span v-else class="suave">sem responsável</span></td>
+                        <td class="opcional"><template v-if="c.ultimoContato">{{ data(c.ultimoContato) }}</template><span v-else class="suave">nunca</span></td>
+                    </tr>
+                </tbody>
+            </table></div>
+            <div v-if="base.pagina + 1 < base.totalPaginas" style="margin-top:12px; text-align:center">
+                <button class="botao secundario" type="button" :disabled="carregandoMais" @click="maisClientes">
+                    {{ carregandoMais ? 'Carregando…' : `Mostrar mais (${base.itens.length} de ${base.total})` }}</button>
+            </div>
+        </section>
     </div>
 </template>

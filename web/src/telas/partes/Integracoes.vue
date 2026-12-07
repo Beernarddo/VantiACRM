@@ -111,6 +111,16 @@ const exemploOp = JSON.stringify([{
     tipo: 'Nova venda', etapa: 'Proposta', status: 'Aberta', mensalidade: 1200, instalacao: 500, valor: 14900,
     previsaoFechamento: '2026-12-31',
 }], null, 2);
+const exemploContato = JSON.stringify([{
+    codigoExterno: 'CT-123', nome: 'Joana Lima', empresa: 'Padaria Central LTDA', cnpj: '12.345.678/0001-90',
+    email: 'joana@padariacentral.com.br', telefone: '(11) 3333-0000', ramal: '21', celular: '(11) 99999-0000',
+    cargo: 'Gerente financeira', departamento: 'Financeiro', papeis: ['Cobrança', 'Autorização'],
+}], null, 2);
+const exemploContrato = JSON.stringify([{
+    codigoExterno: 'CTR-123', empresa: 'Padaria Central LTDA', cnpj: '12.345.678/0001-90', numero: '2026/001',
+    produto: 'Link dedicado', valorMensal: 1200, valorInstalacao: 500, dataInicio: '2026-01-15', prazoMeses: 24,
+    renovacaoAutomatica: true, status: 'Ativo',
+}], null, 2);
 const curl = (qual, exemplo) => `curl -X POST ${base}/${qual} \\\n  -H "X-Api-Key: SUA_CHAVE" \\\n  -H "Content-Type: application/json" \\\n  -d '${exemplo}'`;
 </script>
 
@@ -221,11 +231,15 @@ const curl = (qual, exemplo) => `curl -X POST ${base}/${qual} \\\n  -H "X-Api-Ke
                 <tr><td><code>GET</code></td><td><code>{{ base }}/ping</code></td><td>Testar a chave (devolve o nome da empresa).</td></tr>
                 <tr><td><code>POST</code></td><td><code>{{ base }}/leads</code></td><td>Criar/atualizar leads. <button class="link" type="button" @click="mostrarLayout('leads')">Campos ({{ LAYOUT_INTEGRACAO.leads.length }})</button></td></tr>
                 <tr><td><code>POST</code></td><td><code>{{ base }}/oportunidades</code></td><td>Criar/atualizar oportunidades. <button class="link" type="button" @click="mostrarLayout('oportunidades')">Campos ({{ LAYOUT_INTEGRACAO.oportunidades.length }})</button></td></tr>
+                <tr><td><code>POST</code></td><td><code>{{ base }}/contatos</code></td><td>Criar/atualizar as pessoas de contato dos clientes (telefones, setor, papéis). <button class="link" type="button" @click="mostrarLayout('contatos')">Campos ({{ LAYOUT_INTEGRACAO.contatos.length }})</button></td></tr>
+                <tr><td><code>POST</code></td><td><code>{{ base }}/contratos</code></td><td>Criar/atualizar os contratos dos clientes. <button class="link" type="button" @click="mostrarLayout('contratos')">Campos ({{ LAYOUT_INTEGRACAO.contratos.length }})</button></td></tr>
             </tbody>
         </table></div>
         <div class="grade-2" style="margin-top:16px">
             <div><h3>Exemplo: leads</h3><pre class="codigo">{{ curl('leads', exemploLead) }}</pre></div>
             <div><h3>Exemplo: oportunidades</h3><pre class="codigo">{{ curl('oportunidades', exemploOp) }}</pre></div>
+            <div><h3>Exemplo: contatos</h3><pre class="codigo">{{ curl('contatos', exemploContato) }}</pre></div>
+            <div><h3>Exemplo: contratos</h3><pre class="codigo">{{ curl('contratos', exemploContrato) }}</pre></div>
         </div>
         <p class="suave pequeno">Empresa é achada pelo CNPJ (ou nome) e cadastrada se não existir. Etapa é o nome de uma etapa do funil. Responsável é o e-mail de um usuário (vazio = quem criou a chave). Números aceitam "1.200,50" ou 1200.5; datas, "31/12/2026" ou "2026-12-31".</p>
     </section>

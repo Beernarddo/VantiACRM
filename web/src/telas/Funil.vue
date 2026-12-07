@@ -111,6 +111,39 @@ async function soltou(c) {
 }
 
 const parada = o => diasDesde(o.etapaDesde);
+
+// ---------- funil com muitas etapas ----------
+const quadro = ref(null);
+/** Mais de 5 etapas não cabem lado a lado: liga a trilha, as setas e as colunas de largura fixa. */
+const muitas = computed(() => colunas.value.length > 5);
+function irPara(etapaId) {
+    quadro.value?.querySelector(`[data-etapa="${etapaId}"]`)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+}
+function rolar(sentido) {
+    const q = quadro.value;
+    if (q) q.scrollBy({ left: sentido * Math.max(280, q.clientWidth - 280), behavior: 'smooth' });
+}
+/** Quais etapas estão à vista agora e quantas ficaram escondidas de cada lado (a trilha e as setas mostram isso). */
+const aVista = ref(new Set());
+const escondidas = ref({ antes: 0, depois: 0 });
+function medir() {
+    const q = quadro.value;
+    if (!q) return;
+    const caixa = q.getBoundingClientRect();
+    const vistas = new Set();
+    let antes = 0, depois = 0;
+    for (const col of q.querySelectorAll('[data-etapa]')) {
+        const r = col.getBoundingClientRect();
+        const meio = r.left + r.width / 2;
+        if (meio < caixa.left) antes++;
+        else if (meio > caixa.right) depois++;
+        else vistas.add(Number(col.dataset.etapa));
+    }
+    aVista.value = vistas;
+    escondidas.value = { antes, depois };
+}
+onMounted(() => { medir(); window.addEventListener('resize', medir); });
+onUnmounted(() => window.removeEventListener('resize', medir));
 </script>
 
 <template>
@@ -127,8 +160,25 @@ const parada = o => diasDesde(o.etapaDesde);
         <span class="so-computador">Arraste um cartão para outra coluna para mudar a etapa. Para criar, use <a href="#/crm/criar-oportunidade">CRM › Criar oportunidade</a>.</span>
         <span class="so-celular">Deslize para ver as etapas. Toque num cartão para abrir e mudar a etapa.</span>
     </p>
-    <div class="quadro">
-        <section v-for="c in colunas" :key="c.etapa.id" class="coluna" :class="{ alvo: alvo === c.etapa.id }"
+    <!-- Funil com muitas etapas não cabe na tela: a trilha mostra TODAS as etapas de uma vez (com a quantidade)
+         e leva até a coluna; as setas rolam o quadro. Sem isso as últimas colunas ficavam escondidas à direita. -->
+    <nav v-if="muitas" class="fx-trilha so-computador" aria-label="Etapas do funil">
+        <span class="fx-rotulo">Etapas</span>
+        <div class="fx-etapas">
+            <button v-for="c in colunas" :key="c.etapa.id" type="button" class="fx-etapa"
+                    :class="{ vazia: !c.oportunidades.length, 'a-vista': aVista.has(c.etapa.id) }"
+                    :title="`${c.etapa.nome}: ${c.oportunidades.length} oportunidade(s) · ${reaisCurto(c.total)}`" @click="irPara(c.etapa.id)">
+                <span>{{ c.etapa.nome }}</span><b>{{ c.oportunidades.length }}</b>
+            </button>
+        </div>
+    </nav>
+    <div class="fx-caixa" :class="{ muitas }">
+        <button v-if="muitas && escondidas.antes" class="fx-seta esquerda so-computador" type="button" @click="rolar(-1)"
+                :aria-label="`Ver ${escondidas.antes} etapa(s) anteriores`"><span aria-hidden="true">‹</span> {{ escondidas.antes }}</button>
+        <button v-if="muitas && escondidas.depois" class="fx-seta direita so-computador" type="button" @click="rolar(1)"
+                :aria-label="`Ver mais ${escondidas.depois} etapa(s)`">mais {{ escondidas.depois }} <span aria-hidden="true">›</span></button>
+    <div ref="quadro" class="quadro" :class="{ muitas }" @scroll.passive="medir">
+        <section v-for="c in colunas" :key="c.etapa.id" class="coluna" :class="{ alvo: alvo === c.etapa.id, vazia: !c.oportunidades.length }"
                  :data-etapa="c.etapa.id" :aria-label="c.etapa.nome"
                  @dragover="sobre($event, c)" @dragleave="saiu($event, c)" @drop.prevent="soltou(c)">
             <header>
@@ -152,5 +202,6 @@ const parada = o => diasDesde(o.etapaDesde);
                 </a>
             </div>
         </section>
+    </div>
     </div>
 </template>
