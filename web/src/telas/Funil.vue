@@ -14,6 +14,7 @@ import { aviso } from '@/util/aviso.js';
 import { reais, reaisCurto, iniciais, data, diasDesde } from '@/util/formato.js';
 import { formOportunidade } from '@/util/formularios.js';
 import FiltroResponsavel from '@/componentes/FiltroResponsavel.vue';
+import PipelineLista from './partes/PipelineLista.vue';
 
 defineProps({ params: { type: Array, default: () => [] } });
 
@@ -112,6 +113,40 @@ async function soltou(c) {
 
 const parada = o => diasDesde(o.etapaDesde);
 
+// ---------- lista ou quadro ----------
+// A lista é o padrão (escolha do dono, 07/12/2026): com muitas etapas o quadro não cabe na tela. Quem prefere
+// arrastar cartões troca para o quadro, e a escolha fica lembrada neste navegador.
+const CHAVE_VISAO = 'vantia:pipeline:visao';
+function lerVisao() { try { return localStorage.getItem(CHAVE_VISAO) === 'quadro' ? 'quadro' : 'lista'; } catch { return 'lista'; } }
+const visao = ref(lerVisao());
+function trocarVisao(v) {
+    visao.value = v;
+    try { localStorage.setItem(CHAVE_VISAO, v); } catch { /* sem armazenamento: vale só nesta visita */ }
+    if (v === 'quadro') setTimeout(medir, 0);
+}
+/** Troca de etapa pela caixinha da lista. Mesma regra do arrastar: faltou campo obrigatório, abre a edição. */
+async function moverPara(o, etapaId) {
+    movendo = true;
+    try {
+        await api.post(`/api/oportunidades/${o.id}/etapa`, { etapaId });
+        aviso('Etapa atualizada.');
+    } catch (err) {
+        aviso(err.message, 'erro');
+        if (err.status === 422) await formOportunidade({ op: o, etapas: colunas.value.map(x => x.etapa), inicial: { etapaId } });
+    }
+    movendo = false; pendente = false;
+    await recarregarAvisando();
+}
+async function ganhar(o) {
+    movendo = true;
+    try { await api.post(`/api/oportunidades/${o.id}/ganhar`); aviso('Negócio marcado como ganho.'); }
+    catch (err) { aviso(err.message, 'erro'); }
+    movendo = false; pendente = false;
+    await recarregarAvisando();
+}
+/** Perder pede o motivo: isso é feito na ficha do negócio. */
+function perder(o) { location.hash = '#/oportunidade/' + o.id; aviso('Na ficha, clique em "Perdeu" e escolha o motivo.'); }
+
 // ---------- funil com muitas etapas ----------
 const quadro = ref(null);
 /** Mais de 5 etapas não cabem lado a lado: liga a trilha, as setas e as colunas de largura fixa. */
@@ -169,9 +204,15 @@ onUnmounted(() => window.removeEventListener('resize', medir));
             <p class="suave">{{ qtd }} oportunidade(s) aberta(s) · {{ reais(total) }}</p>
         </div>
         <div class="barra-filtros" style="margin:0">
+            <div class="abas-pilula" role="group" aria-label="Como ver o pipeline" style="margin:0">
+                <button type="button" :aria-selected="visao === 'lista'" :aria-pressed="visao === 'lista'" @click="trocarVisao('lista')">Lista</button>
+                <button type="button" :aria-selected="visao === 'quadro'" :aria-pressed="visao === 'quadro'" @click="trocarVisao('quadro')">Quadro</button>
+            </div>
             <FiltroResponsavel v-model="resp" @update:model-value="filtrar" />
         </div>
     </div>
+    <PipelineLista v-if="visao === 'lista'" :colunas="colunas" @mover="moverPara" @ganhar="ganhar" @perder="perder" />
+    <template v-else>
     <p class="suave pequeno" style="margin-top:-12px">
         <span class="so-computador">Arraste um cartão para outra coluna para mudar a etapa. Para criar, use <a href="#/crm/criar-oportunidade">CRM › Criar oportunidade</a>.</span>
         <span class="so-celular">Deslize para ver as etapas. Toque num cartão para abrir e mudar a etapa.</span>
@@ -225,4 +266,5 @@ onUnmounted(() => window.removeEventListener('resize', medir));
         </section>
     </div>
     </div>
+    </template>
 </template>
