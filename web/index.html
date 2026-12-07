@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Vantia CRM</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/img/apple-touch-icon-180.png">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0B1F3A">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Vantia">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- Aplica o tema antes de desenhar, para a tela não piscar. -->
+    <script>try{var t=localStorage.getItem("vantia.tema"),r=document.documentElement;if(t==="escuro")r.dataset.tema="escuro";else if(t==="auto")r.setAttribute("data-tema-auto","")}catch(e){}</script>
+</head>
+<body>
+    <div id="raiz"></div>
+    <div id="avisos" aria-live="polite"></div>
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>

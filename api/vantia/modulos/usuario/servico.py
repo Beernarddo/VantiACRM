@@ -1,0 +1,147 @@
+"""Usuários da empresa logada (o banco só entrega os da própria empresa)."""
+from __future__ import annotations
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from vantia.modelos import Papel, Usuario
+from vantia.modulos.auditoria.servico import anotar
+from vantia.modulos.plano import servico as planos
+from vantia.nucleo import acesso, seguranca
+from vantia.nucleo.comum import buscar
+from vantia.nucleo.db import db
+from vantia.nucleo.erros import conflito, invalido
+from vantia.nucleo.eventos import publicar
+
+
+def dto(u: Usuario) -> dict:
+    """gestorId: gestor do time desta pessoa (None = sem time)."""
+    return {"id": u.id, "nome": u.nome, "email": u.email, "papel": u.papel, "ativo": u.ativo,
+            "trocarSenha": u.trocar_senha, "criadoEm": u.criado_em, "ultimoAcesso": u.ultimo_acesso,
+            "gestorId": u.gestor_id, "doisFatores": u.totp_ativo, "plataforma": u.plataforma}
+
+
+def _evento(tipo: str, u: Usuario) -> None:
+    publicar(tipo, {"id": u.id, "nome": u.nome, "email": u.email, "papel": u.papel, "ativo": u.ativo})
+
+
+def _buscar(id_: int | None) -> Usuario:
+    return buscar(Usuario, id_, "Usuário")
+
+
+def listar() -> list[dict]:
+    return [dto(u) for u in db().execute(select(Usuario).order_by(Usuario.nome)).scalars()]
+
+
+def _exigir_vaga() -> None:
+    """Limite de usuários ativos do plano da empresa (Console Vantia)."""
+    maximo = planos.liberado(acesso.eu().empresa_id).max_usuarios
+    if maximo is None:
+        return
+    ativos = db().execute(select(func.count()).select_from(Usuario).where(Usuario.ativo.is_(True))).scalar_one()
+    if ativos >= maximo:
+        raise conflito(f"O plano da sua empresa permite até {maximo} usuários ativos. "
+                       "Desative alguém ou fale com a Vantia Tech para aumentar.")
+
+
+def criar(nome: str, email: str, papel: Papel) -> dict:
+    """Devolve {usuario, senhaProvisoria}: a senha aparece só agora, para o administrador repassar."""
+    _exigir_vaga()
+    senha = seguranca.senha_provisoria()
+    u = Usuario(nome=nome.strip(), email=email, senha_hash=seguranca.hash_senha(senha), papel=papel, trocar_senha=True)
+    try:
+        with db().begin_nested():
+            db().add(u)
+            db().flush()
+    except IntegrityError:
+        # O e-mail é único no sistema todo, inclusive em outras empresas.
+        raise conflito("Este e-mail já está em uso.") from None
+    anotar("USUARIO_CRIADO", f"{u.nome} ({u.email}, {papel})")
+    _evento("usuario.criado", u)
+    return {"usuario": dto(u), "senhaProvisoria": senha}
+
+
+def definir_gestor(id_: int, gestor_id: int | None) -> dict:
+    """Time: gestor_id = id de um gestor ativo, ou 0 para tirar do time. None = não muda."""
+    u = _buscar(id_)
+    if gestor_id is None:
+        return dto(u)
+    antes = u.gestor_id
+    if gestor_id == 0:
+        u.gestor_id = None
+    else:
+        if gestor_id == u.id:
+            raise invalido("A pessoa não pode ser gestora de si mesma.")
+        g = _buscar(gestor_id)
+        if g.papel != Papel.GESTOR or not g.ativo:
+            raise invalido("Escolha um gestor ativo para o time.")
+        u.gestor_id = g.id
+    if u.gestor_id != antes:
+        _evento("usuario.atualizado", u)
+    return dto(u)
+
+
+def atualizar(id_: int, nome: str | None, papel: Papel | None, ativo: bool | None) -> dict:
+    u = _buscar(id_)
+    era_admin_ativo = u.papel == Papel.ADMIN and u.ativo
+    deixa_de_ser_admin = (papel is not None and papel != Papel.ADMIN) or ativo is False
+
+    if u.id == acesso.eu().id and ativo is False:
+        raise invalido("Você não pode desativar o seu próprio acesso.")
+    if era_admin_ativo and deixa_de_ser_admin:
+        admins = db().execute(select(func.count()).select_from(Usuario).where(
+            Usuario.papel == Papel.ADMIN, Usuario.ativo.is_(True))).scalar_one()
+        if admins <= 1:
+            raise invalido("A empresa precisa de pelo menos um administrador ativo.")
+    mudou: list[str] = []
+    if papel is not None and papel != u.papel:
+        mudou.append(f"papel {u.papel} → {papel}")
+    if ativo is not None and ativo != u.ativo:
+        mudou.append("reativado" if ativo else "desativado")
+    if nome is not None and nome.strip() and nome.strip() != u.nome:
+        mudou.append("nome")
+    if ativo is True and not u.ativo:
+        _exigir_vaga()
+    if nome is not None and nome.strip():
+        u.nome = nome.strip()
+    if papel is not None:
+        u.papel = papel
+    if ativo is not None:
+        u.ativo = ativo
+    if mudou:
+        anotar("USUARIO_ALTERADO", f"{u.nome}: {', '.join(mudou)}")
+        _evento("usuario.atualizado", u)
+    return dto(u)
+
+
+def redefinir_senha(id_: int) -> str:
+    u = _buscar(id_)
+    senha = seguranca.senha_provisoria()
+    u.senha_hash = seguranca.hash_senha(senha)
+    u.trocar_senha = True
+    anotar("USUARIO_SENHA", f"Para {u.nome}")
+    return senha
+
+
+def alterar_meu_nome(nome: str) -> dict:
+    u = _buscar(acesso.eu().id)
+    if nome.strip() != u.nome:
+        u.nome = nome.strip()
+        _evento("usuario.atualizado", u)
+    return dto(u)
+
+
+def trocar_minha_senha(atual: str, nova: str) -> None:
+    u = _buscar(acesso.eu().id)
+    if not seguranca.senha_confere(atual, u.senha_hash):
+        raise invalido("A senha atual não confere.")
+    seguranca.validar_senha(nova)
+    if seguranca.senha_confere(nova, u.senha_hash):
+        raise invalido("A nova senha precisa ser diferente da atual.")
+    u.senha_hash = seguranca.hash_senha(nova)
+    u.trocar_senha = False
+    anotar("SENHA_TROCADA", None)
+
+
+def eu() -> dict:
+    return dto(_buscar(acesso.eu().id))

@@ -1,0 +1,201 @@
+/* ==========================================================================
+   VANTIA NO CELULAR — camada de celular (dez/2026)
+
+   Carrega DEPOIS do app.css. O básico (uma coluna, gaveta, grades) continua no
+   bloco "celular" do app.css; daqui para a frente, tudo o que for de celular
+   entra NESTE arquivo, na seção certa. O comportamento fica em /js/celular.js.
+
+   As lições vieram do Nexo no iPhone (mobile.css de lá): altura em dvh, área
+   segura, campo com 16px para o Safari não dar zoom, alvo de dedo de 44px,
+   fileiras que rolam de lado, filtros recolhidos, conversa em tela cheia,
+   teclado aberto.
+
+   ENCAIXES — o que uma tela pode usar sem escrever CSS novo:
+     data-cel="fila"      fileira que rola de lado em vez de quebrar linha
+     data-cel="filtros"   bloco que nasce recolhido atrás do botão "Filtros"
+                          (.cartao.filtros já ganha isso sozinho)
+     data-cel="cartoes"   numa <table>: cada linha vira um cartão empilhado,
+                          com o título da coluna ao lado do valor
+     .so-celular / .so-computador   mostra só num dos dois
+     --cel-margem, --seguro-topo, --seguro-base, --vv-altura   medidas prontas
+     VantiaCelular.melhorar(fn)     roda fn a cada tela desenhada (celular.js)
+
+   ⚠️ Conferido em página de prova a 390px, não em aparelho de verdade. O que
+   depende do Safari do iPhone (teclado, área segura) precisa de teste no
+   telefone antes de dar por pronto.
+   ========================================================================== */
+
+:root {
+    --seguro-topo: env(safe-area-inset-top, 0px);
+    --seguro-base: env(safe-area-inset-bottom, 0px);
+    --cel-margem: 14px;
+}
+
+/* Criado pelo celular.js em todo bloco de filtros; fora do celular não existe. */
+.cel-filtro-botao { display: none; }
+
+@media (max-width: 860px) {
+
+    /* ── 1. O CHÃO: altura e área segura ──────────────────────────────────
+       100vh no Safari do iPhone conta a tela SEM a barra de endereço; dvh
+       acompanha a barra. As áreas seguras só respondem porque o viewport do
+       index.html tem viewport-fit=cover. */
+    html { -webkit-text-size-adjust: 100%; }
+    body { -webkit-tap-highlight-color: transparent; }
+    .app { min-height: 100dvh; }
+    .principal { padding-top: var(--seguro-topo); }
+    /* Tampa atrás do relógio/câmera: o conteúdo rola por baixo sem misturar. */
+    .app::before { content: ""; position: fixed; inset: 0 0 auto 0; height: var(--seguro-topo); background: var(--fundo); z-index: 19; }
+    /* Com gaveta ou modal por cima, a página de trás não rola junto. */
+    html:has(.app.menu-aberto), html:has(.fundo-modal) { overflow: hidden; }
+    .publico-marca { padding-top: calc(24px + var(--seguro-topo)); }
+
+    /* ── 2. BARRA DO TOPO ─────────────────────────────────────────────────
+       Mesma ideia da barra flutuante do computador: uma pílula solta. Menu,
+       título da tela (corta com reticências) e o sino. "Sair" fica na gaveta. */
+    .topo {
+        top: calc(8px + var(--seguro-topo)); margin: 8px var(--cel-margem) 0; padding: 5px 6px; gap: 8px; min-height: 52px;
+        border: 1px solid var(--linha); border-radius: 999px;
+    }
+    .abrir-menu {
+        display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; padding: 0;
+        border: 0; border-radius: 50%; background: var(--nevoa); color: var(--titulo); cursor: pointer;
+    }
+    .abrir-menu svg { width: 20px; height: 20px; }
+    .topo-titulo { flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topo .quem { margin-left: 0; gap: 6px; flex: none; }
+    .topo .quem .selo { display: none; }
+    .topo .sino { width: 40px; height: 40px; border-color: transparent; background: var(--nevoa); }
+    .faixa-suporte, .faixa-teste { margin: 8px var(--cel-margem) 0; border: 0; border-radius: 16px; padding: 10px 14px; }
+
+    /* ── 3. GAVETA DO MENU ────────────────────────────────────────────────
+       Sai da tela por transform; invisível quando fechada para o teclado e o
+       leitor de tela não entrarem nela. Itens com altura de dedo. */
+    .lateral {
+        width: min(84vw, 300px); height: 100dvh; padding: var(--seguro-topo) 0 var(--seguro-base);
+        border-right: 0; border-radius: 0 24px 24px 0; box-shadow: 0 0 60px rgba(0, 0, 0, .35);
+        visibility: hidden; transition: transform .28s cubic-bezier(.32, .72, 0, 1), visibility .28s;
+        overscroll-behavior: contain;
+    }
+    .app.menu-aberto .lateral { visibility: visible; }
+    .app.menu-aberto::after { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+    .lateral nav { gap: 4px; }
+    .lateral a[data-rota] { min-height: 46px; font-size: 15px; border-radius: 14px; }
+    .lateral a[data-rota].ativo { background: var(--primaria); color: var(--primaria-texto); }
+    .lateral a[data-rota].ativo::before { display: none; }
+    .lateral a[data-rota].ativo svg { color: inherit; }
+    .cracha .link { margin-left: auto; flex: none; min-height: 44px; padding: 0 4px; font-weight: 600; }
+
+    /* ── 4. CONTEÚDO ──────────────────────────────────────────────────────
+       O título que só repete a barra do topo some (o celular.js marca). */
+    .conteudo { padding: 16px var(--cel-margem) calc(28px + var(--seguro-base)); }
+    .conteudo h1 { font-size: 24px; }
+    h1.cel-repetido { display: none; }
+    .cabecalho { gap: 12px; margin-bottom: 16px; }
+    .cartao { margin-bottom: 14px; border-radius: 16px; }
+    .grade-2, .grade-3 { gap: 14px; }
+
+    /* ── 5. CAMPOS E BOTÕES ───────────────────────────────────────────────
+       ⚠️ O Safari do iPhone dá zoom sozinho em campo com fonte menor que 16px
+       e a tela não volta. O !important é para vencer select.mini e afins. */
+    input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; min-height: 44px; }
+    select.mini { min-height: 38px; }
+    .botao { min-height: 44px; }
+    .botao.mini { min-height: 36px; }
+    .chip { min-height: 36px; }
+
+    /* ── 6. FILEIRAS QUE ROLAM DE LADO ────────────────────────────────────
+       Abas e chips em 2 ou 3 linhas empurram o conteúdo para fora da primeira
+       tela. Uma fileira que rola de lado é o padrão de celular. */
+    .chips, .abas, .abas-pilula, .submenu-itens, [data-cel~="fila"] {
+        display: flex; flex-wrap: nowrap; max-width: 100%; min-width: 0; overflow-x: auto;
+        scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    }
+    .chips::-webkit-scrollbar, .abas::-webkit-scrollbar, .abas-pilula::-webkit-scrollbar,
+    .submenu-itens::-webkit-scrollbar, [data-cel~="fila"]::-webkit-scrollbar { display: none; }
+    .chips > *, .abas > *, .abas-pilula > *, .submenu-itens > *, [data-cel~="fila"] > * { flex: none; }
+
+    /* ── 7. FILTROS RECOLHIDOS ────────────────────────────────────────────
+       Quem abre no telefone quer ver o número, não filtrar. O bloco nasce
+       fechado atrás de um botão; o celular.js lembra se a pessoa abriu. */
+    .cel-filtro-botao {
+        display: flex; align-items: center; gap: 8px; width: 100%; flex: 1 1 100%; grid-column: 1 / -1; min-height: 44px;
+        padding: 0 2px; margin: 0; border: 0; background: none; font: 600 15px Inter, sans-serif; color: var(--titulo); cursor: pointer;
+    }
+    .cel-filtro-botao::after {
+        content: ""; margin-left: auto; width: 8px; height: 8px; border: solid var(--texto-suave); border-width: 0 2px 2px 0;
+        transform: rotate(45deg); transition: transform .2s;
+    }
+    .cel-filtros.cel-aberto > .cel-filtro-botao::after { transform: rotate(-135deg); }
+    .cel-filtros:not(.cel-aberto) > :not(.cel-filtro-botao) { display: none !important; }
+    .cartao.cel-filtros:not(.cel-aberto) { padding-top: 4px; padding-bottom: 4px; }
+
+    /* ── 8. TABELAS ───────────────────────────────────────────────────────
+       Padrão: a tabela mantém a largura e quem rola é a caixa em volta.
+       Com data-cel="cartoes" na <table>, cada linha vira um cartão: o título
+       da coluna (data-rotulo, preenchido pelo celular.js) fica à esquerda. */
+    .cartao:has(> table) { overflow-x: auto; }
+    table[data-cel~="cartoes"] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    table[data-cel~="cartoes"], table[data-cel~="cartoes"] tbody, table[data-cel~="cartoes"] tr { display: block; width: 100%; }
+    table[data-cel~="cartoes"] tr { padding: 10px 0; border-bottom: 1px solid var(--linha); }
+    table[data-cel~="cartoes"] tr:last-child { border-bottom: 0; }
+    table[data-cel~="cartoes"] td {
+        display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+        padding: 3px 0; border: 0; text-align: right; white-space: normal;
+    }
+    table[data-cel~="cartoes"] td[data-rotulo]:not([data-rotulo=""])::before { content: attr(data-rotulo); flex: none; font-size: 13px; color: var(--texto-suave); text-align: left; }
+    table[data-cel~="cartoes"] td:first-child { font-weight: 600; font-size: 15px; text-align: left; }
+    table[data-cel~="cartoes"] td:first-child::before { display: none; }
+    table[data-cel~="cartoes"] tbody tr:hover > td { background: none; }
+
+    /* ── 9. AVISOS E PAINÉIS FLUTUANTES ───────────────────────────────────
+       Tudo o que flutua embaixo fica acima da barra de gestos do iPhone. */
+    #avisos { left: 12px; right: 12px; bottom: calc(12px + var(--seguro-base)); }
+    .aviso { max-width: none; }
+    .aviso-instalar { bottom: calc(12px + var(--seguro-base)); }
+    .sino-painel { top: calc(68px + var(--seguro-topo)); max-height: calc(100dvh - 92px - var(--seguro-topo) - var(--seguro-base)); }
+}
+
+/* ── 10. MODAL VIRA FOLHA ───────────────────────────────────────────────
+   Modal centralizado em 390px é uma caixa espremida com margem dos dois
+   lados. No celular ele sobe de baixo, com a largura toda. */
+@media (max-width: 600px) {
+    .fundo-modal { place-items: end stretch; padding: 0; }
+    .modal {
+        max-width: none; border-radius: 22px 22px 0 0; padding: 20px 16px calc(20px + var(--seguro-base));
+        max-height: calc(var(--vv-altura, 100dvh) - 24px - var(--seguro-topo));
+    }
+    .modal .botoes { flex-direction: column-reverse; gap: 8px; }
+    .modal .botoes .botao { width: 100%; }
+}
+
+/* ── 11. CONVERSAS: A CONVERSA TOMA A TELA ──────────────────────────────
+   Como todo app de mensagem: a lista é a tela; tocou num contato, a conversa
+   cobre tudo, com "‹ Conversas" para voltar. A altura segue o teclado
+   (--vv-altura), senão a caixa de escrever fica atrás dele. */
+@media (max-width: 760px) {
+    .conversas.com-aberta .conversa-aberta {
+        position: fixed; inset: var(--vv-topo, 0px) 0 auto 0; z-index: 45; height: var(--vv-altura, 100dvh); min-height: 0;
+        border: 0; border-radius: 0; padding-top: var(--seguro-topo);
+    }
+    html:has(.conversas.com-aberta) { overflow: hidden; }
+    /* "‹ Conversas" à esquerda e o nome ao lado, numa linha só. */
+    .conversas.com-aberta .conversa-topo { flex-wrap: nowrap; padding: 10px 12px; }
+    .conversas.com-aberta .conversa-topo > div { order: 0; flex-basis: auto; }
+    .compositor { padding-bottom: calc(12px + var(--seguro-base)); }
+    html.teclado-aberto .compositor { padding-bottom: 12px; }
+    .bolhas { overscroll-behavior: contain; }
+}
+
+/* ── 12. DEITADO ────────────────────────────────────────────────────────
+   Telefone deitado sobra largura e falta altura: a barra do topo deixa de
+   acompanhar a rolagem para não comer a tela. */
+@media (max-width: 860px) and (orientation: landscape) and (max-height: 480px) {
+    .topo { position: static; }
+}
+
+/* ── 13. TECLADO ABERTO ─────────────────────────────────────────────────
+   O teclado do iPhone não encolhe a janela, só cobre um pedaço. O celular.js
+   mede o que sobrou (--vv-altura) e a folha do modal se encaixa nesse espaço.
+   Fora do @media de propósito: vale também com o telefone deitado. */
+html.teclado-aberto .fundo-modal { inset: var(--vv-topo, 0px) 0 auto 0; height: var(--vv-altura, 100dvh); }

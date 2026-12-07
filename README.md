@@ -2,52 +2,77 @@
 
 CRM de vendas multiempresa da Vantia Tech. Cada empresa cliente cria a própria conta e só enxerga os próprios dados.
 
+## Arquitetura
+
+| Parte | Tecnologia | Pasta |
+|---|---|---|
+| Tela | Vue 3 + Vite + Pinia (JavaScript), servida por nginx | `web/` |
+| API | Python 3.13 + FastAPI + SQLAlchemy 2 | `api/` |
+| Trabalhador (webhooks, lembretes, automações) | o mesmo código da API, outro processo | `api/vantia/trabalhador.py` |
+| Banco | PostgreSQL 17, com isolamento por empresa no próprio banco (RLS) | migrações em `api/migracoes/` |
+
+Tudo roda em Docker. O desenho completo, com os porquês, está em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+
+> A versão anterior (Java/Spring, pastas `src/` e `pom.xml`, porta 8090) continua no repositório como
+> referência até a troca ser concluída. O banco dela (H2, pasta `data/`) **não** é lido pela versão nova.
+
 ## Rodar no computador
 
-Duplo clique em `rodar.bat`, ou:
-
 ```
-mvn package -DskipTests
-java -jar target/vantia-crm.jar
+copy .env.example .env      (troque as senhas e segredos)
+docker compose up -d --build
 ```
 
-Abra http://localhost:8090. O banco local fica em `data/` (H2, modo PostgreSQL). Para começar do zero, pare o sistema e apague essa pasta.
+Abra http://localhost:8091 e crie a conta da empresa em "Criar conta". A documentação da API fica em
+http://localhost:8091/api/docs.
+
+Para começar do zero: `docker compose down -v` (apaga o banco).
+
+**Console da plataforma** (http://localhost:8091/console.html): coloque o seu e-mail em
+`VANTIA_PLATAFORMA_ADMINS` no `.env` e suba de novo. Quem já tem login no CRM entra com a mesma senha.
+As abas "Vantia (suporte)" das Configurações (API, webhooks, campos, auditoria) aparecem quando se entra
+na conta do cliente pelo Console.
 
 ## Testes
 
 ```
-mvn test
+docker compose run --rm --no-deps -e VANTIA_DB_NOME=vantia_teste api pytest -q
 ```
 
-`IsolamentoEntreEmpresasTest` é o teste mais importante: prova que uma empresa não vê nem altera dados de outra.
+Usa um banco à parte (`vantia_teste`), recriado a cada rodada. `test_banco_isolado.py` e os testes de
+isolamento de cada módulo são os mais importantes: provam que uma empresa não vê nem altera dados de outra.
 
 ## Como funciona o isolamento entre empresas
 
-- Toda entidade de dados de cliente estende `EntidadeDaEmpresa` (coluna `empresa_id`).
-- O `JwtFilter` lê a empresa do token e a coloca no `TenantContext`.
-- O Hibernate (`@TenantId`) filtra **toda consulta JPQL** por essa empresa e preenche o `empresa_id` nos inserts.
-- A `GuardaDeEmpresa` confere **toda entidade carregada** (inclusive `findById` e relacionamentos, que o filtro do Hibernate não cobre). Se vier de outra empresa, a operação falha como "não encontrado".
+- Toda tabela de dados de cliente tem `empresa_id` e uma política de RLS criada por `select vantia_isolar('tabela')`.
+- A API conecta com o papel `vantia_app` (sem privilégio de dono). A cada requisição, a transação define
+  `vantia.empresa` com a empresa do token; o **banco** filtra toda consulta e recusa gravação em outra empresa,
+  inclusive em SQL puro.
+- Rotinas da plataforma (Console, trabalhador) abrem `como_sistema()` de forma explícita.
 
 Regras para módulos novos:
 
-1. Entidade nova de cliente: `extends EntidadeDaEmpresa`, com `empresa_id` na migração.
-2. Não use `nativeQuery` nessas tabelas: SQL puro não passa pelo filtro.
-3. Id que chega na requisição e vira vínculo (organização, contato, responsável, etapa) passa sempre pela
-   `Referencias`, que busca com o filtro de empresa. Nunca use `getReferenceById` com id vindo de fora.
-4. Crie um teste de isolamento para o módulo, igual aos de `IsolamentoEntreEmpresasTest` e `VendasTest`.
-5. Mudança de banco é sempre uma migração nova em `src/main/resources/db/migration` (nunca edite uma que já rodou).
+1. Tabela nova de cliente: `empresa_id` + `select vantia_isolar('tabela')` na migração; modelo herda `DaEmpresa`.
+2. Mudança de banco é sempre um arquivo novo em `api/migracoes` (nunca edite um que já rodou).
+3. Rotas em `api/vantia/modulos/<modulo>/rotas.py`, com a classe `Rotas` (autentica, abre a transação, confere papel e plano).
+4. O que interessa a outros sistemas vira evento: `eventos.publicar("coisa.acao", dados)`.
+5. Crie um teste de isolamento para o módulo.
+
+## Integrar com outros sistemas
+
+- **API REST**: chave `vtk_...` (Configurações > API) no cabeçalho `Authorization: Bearer`. Rotas em `/api/integracao/v1`.
+- **WebSocket** `/ws`: primeira mensagem `{"tipo":"entrar","token":"<chave ou sessão>","eventos":["lead.*"],"desde":123}`;
+  o servidor manda `{"tipo":"evento", ...}` na hora em que as coisas acontecem.
+- **Webhooks**: o Vantia chama a URL cadastrada a cada evento, com `X-Vantia-Assinatura: sha256=<HMAC do corpo>`.
+  Tenta de novo em 1, 5, 30, 120 e 360 minutos.
+- **Consulta de eventos**: `GET /api/integracao/v1/eventos?desde=<id>` para quem prefere buscar.
 
 ## Produção
 
-Perfil `prod` com PostgreSQL. Variáveis de ambiente:
+O mesmo `docker compose`, com o `.env` de produção (segredos fortes, `VANTIA_URL_PUBLICA` com o endereço real)
+e um proxy com HTTPS na frente da porta do serviço `web`. Faça cópia do volume `banco` e guarde a
+`VANTIA_COFRE_CHAVE`: sem ela os tokens salvos (WhatsApp, lojas, SMTP) não abrem.
 
-| Variável | O quê |
-|---|---|
-| `SPRING_PROFILES_ACTIVE` | `prod` |
-| `VANTIA_DB_URL` | ex.: `jdbc:postgresql://host:5432/vantia` |
-| `VANTIA_DB_USER`, `VANTIA_DB_PASS` | usuário e senha do banco |
-| `VANTIA_JWT_SECRET` | segredo aleatório com 32+ caracteres |
-| `SERVER_PORT` | opcional (padrão 8090) |
 
 ## Menu (no formato do Nexo)
 

@@ -1,0 +1,83 @@
+# Vantia CRM: `docker compose up -d --build` sobe tudo. Abra http://localhost:8091 (ou a porta de VANTIA_PORTA).
+# As senhas e segredos vêm do arquivo .env (copie de .env.example e troque os valores).
+name: vantia
+
+x-api-ambiente: &api-ambiente
+  TZ: America/Sao_Paulo
+  VANTIA_DB_HOST: db
+  VANTIA_DB_NOME: vantia
+  VANTIA_DB_ADMIN_USUARIO: vantia
+  VANTIA_DB_ADMIN_SENHA: ${VANTIA_DB_SENHA:?defina VANTIA_DB_SENHA no .env}
+  VANTIA_DB_APP_SENHA: ${VANTIA_DB_APP_SENHA:?defina VANTIA_DB_APP_SENHA no .env}
+  VANTIA_JWT_SECRET: ${VANTIA_JWT_SECRET:?defina VANTIA_JWT_SECRET no .env}
+  VANTIA_COFRE_CHAVE: ${VANTIA_COFRE_CHAVE:?defina VANTIA_COFRE_CHAVE no .env}
+  VANTIA_URL_PUBLICA: ${VANTIA_URL_PUBLICA:-http://localhost:8091}
+  VANTIA_CORS_ORIGENS: ${VANTIA_CORS_ORIGENS:-}
+  VANTIA_PLATAFORMA_ADMINS: ${VANTIA_PLATAFORMA_ADMINS:-}
+  VANTIA_TESTE_DIAS: ${VANTIA_TESTE_DIAS:-14}
+  VANTIA_EMAIL_REMETENTE: ${VANTIA_EMAIL_REMETENTE:-nao-responda@vantia.tech}
+  VANTIA_SMTP_HOST: ${VANTIA_SMTP_HOST:-}
+  VANTIA_SMTP_PORT: ${VANTIA_SMTP_PORT:-587}
+  VANTIA_SMTP_USER: ${VANTIA_SMTP_USER:-}
+  VANTIA_SMTP_PASS: ${VANTIA_SMTP_PASS:-}
+  VANTIA_WEBHOOK_REDE_INTERNA: ${VANTIA_WEBHOOK_REDE_INTERNA:-}
+  VANTIA_CONSOLE_SENHA_INICIAL: ${VANTIA_CONSOLE_SENHA_INICIAL:-}
+  VANTIA_LIMITE_TENTATIVAS: ${VANTIA_LIMITE_TENTATIVAS:-true}
+  VANTIA_CONSOLE_EXIGIR_2FA: ${VANTIA_CONSOLE_EXIGIR_2FA:-true}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      POSTGRES_DB: vantia
+      POSTGRES_USER: vantia
+      POSTGRES_PASSWORD: ${VANTIA_DB_SENHA:?defina VANTIA_DB_SENHA no .env}
+    volumes:
+      - banco:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vantia -d vantia"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment: *api-ambiente
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - arquivos:/dados/arquivos
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/saude"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 20s
+
+  trabalhador:
+    build: ./api
+    restart: unless-stopped
+    command: ["python", "-m", "vantia.trabalhador"]
+    environment: *api-ambiente
+    depends_on:
+      api:
+        condition: service_healthy   # a API aplica as migrações antes de ficar saudável
+    volumes:
+      - arquivos:/dados/arquivos
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${VANTIA_PORTA:-8091}:80"
+
+volumes:
+  banco:
+  arquivos:
