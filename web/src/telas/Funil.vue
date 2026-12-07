@@ -141,7 +141,23 @@ function medir() {
     }
     aVista.value = vistas;
     escondidas.value = { antes, depois };
+    largura.value = q.scrollWidth;
+    if (barra.value && Math.abs(barra.value.scrollLeft - q.scrollLeft) > 1) barra.value.scrollLeft = q.scrollLeft;
 }
+/** Barra de rolagem do topo: espelha a largura e a posição do quadro, nos dois sentidos. */
+const barra = ref(null);
+const largura = ref(0);
+function daBarra() {
+    const q = quadro.value;
+    if (q && barra.value && Math.abs(q.scrollLeft - barra.value.scrollLeft) > 1) q.scrollLeft = barra.value.scrollLeft;
+}
+/** Com muitas etapas, cada coluna mostra só os primeiros cartões; "ver mais" abre o resto daquela coluna. */
+const LIMITE = 8;
+const abertas = ref(new Set());
+const visiveis = c => (muitas.value && !abertas.value.has(c.etapa.id) ? c.oportunidades.slice(0, LIMITE) : c.oportunidades);
+function abrirColuna(id) { abertas.value = new Set([...abertas.value, id]); }
+/** O título costuma ser "produto - empresa": aí o nome da empresa embaixo só repete e ocupa espaço. */
+const repetido = o => muitas.value && o.titulo.toLowerCase().includes(o.organizacao.nome.toLowerCase());
 onMounted(() => { medir(); window.addEventListener('resize', medir); });
 onUnmounted(() => window.removeEventListener('resize', medir));
 </script>
@@ -162,8 +178,10 @@ onUnmounted(() => window.removeEventListener('resize', medir));
     </p>
     <!-- Funil com muitas etapas não cabe na tela: a trilha mostra TODAS as etapas de uma vez (com a quantidade)
          e leva até a coluna; as setas rolam o quadro. Sem isso as últimas colunas ficavam escondidas à direita. -->
-    <nav v-if="muitas" class="fx-trilha so-computador" aria-label="Etapas do funil">
-        <span class="fx-rotulo">Etapas</span>
+    <div v-if="muitas" class="fx-topo so-computador">
+    <nav class="fx-trilha" aria-label="Etapas do funil">
+        <button class="fx-seta" type="button" :disabled="!escondidas.antes" @click="rolar(-1)"
+                :aria-label="`Ver ${escondidas.antes} etapa(s) anteriores`"><span aria-hidden="true">‹</span>{{ escondidas.antes || '' }}</button>
         <div class="fx-etapas">
             <button v-for="c in colunas" :key="c.etapa.id" type="button" class="fx-etapa"
                     :class="{ vazia: !c.oportunidades.length, 'a-vista': aVista.has(c.etapa.id) }"
@@ -171,12 +189,13 @@ onUnmounted(() => window.removeEventListener('resize', medir));
                 <span>{{ c.etapa.nome }}</span><b>{{ c.oportunidades.length }}</b>
             </button>
         </div>
+        <button class="fx-seta" type="button" :disabled="!escondidas.depois" @click="rolar(1)"
+                :aria-label="`Ver mais ${escondidas.depois} etapa(s)`">{{ escondidas.depois ? 'mais ' + escondidas.depois : '' }}<span aria-hidden="true">›</span></button>
     </nav>
+    <!-- A barra de rolagem do quadro fica AQUI, no topo e sempre à vista (a do próprio quadro ficava lá embaixo, fora da tela). -->
+    <div ref="barra" class="fx-barra" aria-hidden="true" @scroll.passive="daBarra"><div :style="{ width: largura + 'px' }"></div></div>
+    </div>
     <div class="fx-caixa" :class="{ muitas }">
-        <button v-if="muitas && escondidas.antes" class="fx-seta esquerda so-computador" type="button" @click="rolar(-1)"
-                :aria-label="`Ver ${escondidas.antes} etapa(s) anteriores`"><span aria-hidden="true">‹</span> {{ escondidas.antes }}</button>
-        <button v-if="muitas && escondidas.depois" class="fx-seta direita so-computador" type="button" @click="rolar(1)"
-                :aria-label="`Ver mais ${escondidas.depois} etapa(s)`">mais {{ escondidas.depois }} <span aria-hidden="true">›</span></button>
     <div ref="quadro" class="quadro" :class="{ muitas }" @scroll.passive="medir">
         <section v-for="c in colunas" :key="c.etapa.id" class="coluna" :class="{ alvo: alvo === c.etapa.id, vazia: !c.oportunidades.length }"
                  :data-etapa="c.etapa.id" :aria-label="c.etapa.nome"
@@ -186,12 +205,12 @@ onUnmounted(() => window.removeEventListener('resize', medir));
                 <div class="total">{{ reaisCurto(c.total) }} · chance {{ c.etapa.probabilidade }}%</div>
             </header>
             <div class="cartoes">
-                <a v-for="o in c.oportunidades" :key="o.id" class="cartao-op"
+                <a v-for="o in visiveis(c)" :key="o.id" class="cartao-op"
                    :class="{ esfriando: o.esfriando, arrastando: arrastado?.id === o.id }"
                    :href="'#/oportunidade/' + o.id" draggable="true" :data-op="o.id" :data-etapa-atual="o.etapa.id"
                    @dragstart="comecou($event, o)" @dragend="terminou">
                     <div class="titulo">{{ o.titulo }}</div>
-                    <div v-if="o.organizacao" class="org">{{ o.organizacao.nome }}</div>
+                    <div v-if="o.organizacao && !repetido(o)" class="org">{{ o.organizacao.nome }}</div>
                     <div class="rodape">
                         <span class="valor">{{ reaisCurto(o.valor) }}</span>
                         <span class="avatar" :title="o.responsavel.nome">{{ iniciais(o.responsavel.nome) }}</span>
@@ -200,6 +219,8 @@ onUnmounted(() => window.removeEventListener('resize', medir));
                     <div v-if="o.esfriando" class="aviso-cartao frio">Esfriando · {{ o.diasSemAtividade }} dias sem atividade</div>
                     <div v-else-if="!o.previsaoVencida && parada(o) >= 14" class="aviso-cartao">Parada há {{ parada(o) }} dias nesta etapa</div>
                 </a>
+                <button v-if="visiveis(c).length < c.oportunidades.length" class="fx-mais" type="button" @click="abrirColuna(c.etapa.id)">
+                    Ver mais {{ c.oportunidades.length - visiveis(c).length }}</button>
             </div>
         </section>
     </div>

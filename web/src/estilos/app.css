@@ -1015,25 +1015,50 @@ a.nome { text-decoration: none; cursor: pointer; border-radius: var(--raio-botao
 .fat-grafico .fat-mes:hover .col { fill: var(--primaria-hover); }
 .fat-subtitulo { font-size: 14px; margin: 16px 0 4px; }
 
-/* Pipeline com muitas etapas (mais de 5): não cabem lado a lado. A trilha no topo mostra TODAS (com a quantidade e
-   quais estão à vista) e leva até a coluna; nas bordas do quadro, um botão diz quantas etapas ficaram escondidas. */
-.fx-trilha { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
-.fx-rotulo { font: 600 11px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-suave); flex: none; }
-.fx-etapas { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
-.fx-etapa { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: 999px; cursor: pointer;
+/* Pipeline com muitas etapas (mais de 5): não cabem lado a lado.
+   - No topo, FIXOS ao rolar a página: a trilha com todas as etapas (quantidade e quais estão à vista), as setas
+     que dizem quantas ficaram escondidas, e a barra de rolagem do quadro (fina, sempre à vista).
+   - Colunas mais estreitas, cartões compactos e 8 cartões por coluna ("ver mais" abre o resto): cabe mais na tela.
+   - A coluna não tem rolagem própria: quem rola é a página. Menos barras, mais espaço. */
+.fx-topo { position: sticky; top: 74px; z-index: 20; background: var(--fundo); padding: 8px 0 6px; margin: 0 0 8px; }
+.fx-trilha { display: flex; align-items: center; gap: 8px; }
+.fx-etapas { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.fx-etapas::-webkit-scrollbar { display: none; }
+.fx-etapa { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 5px 6px 5px 12px; border-radius: 999px; cursor: pointer;
     border: 1px solid var(--linha); background: var(--superficie); color: var(--texto-suave); font: 500 13px Inter, sans-serif; white-space: nowrap; }
-.fx-etapa b { font-weight: 700; color: var(--titulo); background: var(--coluna); border-radius: 999px; padding: 1px 9px; font-size: 12px; min-width: 26px; text-align: center; }
+.fx-etapa b { font-weight: 700; color: var(--titulo); background: var(--coluna); border-radius: 999px; padding: 1px 8px; font-size: 12px; min-width: 24px; text-align: center; }
 .fx-etapa:hover { border-color: var(--borda-hover); color: var(--texto); }
-.fx-etapa.a-vista { color: var(--titulo); border-color: var(--primaria); font-weight: 600; }
-.fx-etapa.vazia b { color: var(--texto-suave); font-weight: 500; }
-.fx-caixa { position: relative; }
-.fx-caixa .fx-seta { position: absolute; top: 14px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
-    border: 0; background: var(--primaria); color: var(--primaria-texto); font: 600 13px Inter, sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.22); }
-.fx-caixa .fx-seta span { font-size: 18px; line-height: 1; }
-.fx-caixa .fx-seta.esquerda { left: -6px; }
-.fx-caixa .fx-seta.direita { right: -6px; }
-.quadro.muitas { display: flex; overflow-x: auto; scrollbar-width: auto; padding-bottom: 10px; scroll-behavior: smooth; }
-.quadro.muitas .coluna { flex: 0 0 272px; max-height: calc(100vh - 330px); }
-.quadro.muitas .coluna.vazia { flex-basis: 150px; min-height: 96px; }
+.fx-etapa.a-vista { color: var(--primaria-texto); background: var(--primaria); border-color: var(--primaria); font-weight: 600; }
+.fx-etapa.a-vista b { background: rgba(255,255,255,.18); color: inherit; }
+.fx-etapa.vazia:not(.a-vista) b { color: var(--texto-suave); font-weight: 500; }
+.fx-seta { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--linha); background: var(--superficie); color: var(--titulo); font: 600 12px Inter, sans-serif; white-space: nowrap; }
+.fx-seta span { font-size: 18px; line-height: 1; }
+.fx-seta:hover:not(:disabled) { border-color: var(--borda-hover); }
+.fx-seta:disabled { opacity: .35; cursor: default; }
+.fx-barra { overflow-x: auto; overflow-y: hidden; height: 12px; margin-top: 8px; scrollbar-width: thin; scrollbar-color: var(--texto-suave) var(--coluna); border-radius: 999px; }
+.fx-barra > div { height: 1px; }
+.fx-barra::-webkit-scrollbar { height: 10px; }
+.fx-barra::-webkit-scrollbar-track { background: var(--coluna); border-radius: 999px; }
+.fx-barra::-webkit-scrollbar-thumb { background: var(--texto-suave); border-radius: 999px; }
+.fx-barra::-webkit-scrollbar-thumb:hover { background: var(--titulo); }
+.quadro.muitas { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 24px; align-items: flex-start; }
+.quadro.muitas::-webkit-scrollbar { display: none; }
+.quadro.muitas .coluna { flex: 0 0 236px; max-height: none; }
+.quadro.muitas .coluna.vazia { flex-basis: 132px; min-height: 84px; }
 .quadro.muitas .coluna.vazia header h3 { color: var(--texto-suave); }
-@media (max-width: 860px) { .quadro.muitas .coluna, .quadro.muitas .coluna.vazia { flex: 0 0 82vw; max-height: none; } }
+.quadro.muitas .coluna header { padding: 10px 10px 6px; }
+.quadro.muitas .coluna header h3 { font-size: 13px; }
+.quadro.muitas .coluna .cartoes { overflow: visible; padding: 0 6px 8px; gap: 6px; }
+.quadro.muitas .cartao-op { padding: 8px 10px; border-radius: 12px; }
+.quadro.muitas .cartao-op .titulo { font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.quadro.muitas .cartao-op .org { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quadro.muitas .cartao-op .rodape { margin-top: 6px; }
+.quadro.muitas .cartao-op .avatar { width: 22px; height: 22px; font-size: 10px; }
+.quadro.muitas .aviso-cartao { font-size: 11px; margin-top: 4px; }
+.fx-mais { border: 1px dashed var(--linha); background: none; color: var(--texto); border-radius: 12px; padding: 7px; cursor: pointer; font: 600 12px Inter, sans-serif; }
+.fx-mais:hover { border-color: var(--borda-hover); background: var(--superficie); }
+@media (max-width: 860px) {
+    .quadro.muitas { scrollbar-width: auto; }
+    .quadro.muitas .coluna, .quadro.muitas .coluna.vazia { flex: 0 0 82vw; }
+}
