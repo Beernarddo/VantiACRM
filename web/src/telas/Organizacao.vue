@@ -19,6 +19,7 @@ import MostrarCampos from '@/componentes/MostrarCampos.vue';
 import BlocoAnexos from '@/componentes/BlocoAnexos.vue';
 import TabelaOps from './partes/TabelaOps.vue';
 import FormMatriz from './partes/FormMatriz.vue';
+import ContratosCliente from './partes/ContratosCliente.vue';
 
 const props = defineProps({ params: { type: Array, default: () => [] } });
 const app = inject('app');
@@ -139,6 +140,8 @@ async function excluir() {
                     </div>
                 </details>
             </section>
+
+            <ContratosCliente :organizacao-id="id" @mudou="recarregar" />
 
             <section class="cartao">
                 <div class="cabecalho" style="margin-bottom:8px"><h2 style="margin:0">Contatos do cliente</h2>

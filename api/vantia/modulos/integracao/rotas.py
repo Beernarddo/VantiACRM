@@ -1,6 +1,6 @@
 """Porta de entrada para outros sistemas: chaves de API (/api/chaves), API de integração
 (/api/integracao/v1, com chave) e importação de planilha (/api/importacao)."""
-from fastapi import File, UploadFile
+from fastapi import File, Query, UploadFile
 from starlette.responses import Response
 
 from vantia.modulos.empresa import servico as empresas
@@ -61,10 +61,11 @@ def leads(itens: list[LeadEntrada | None]):
 
 
 @r_integracao.post("/oportunidades")
-def oportunidades(itens: list[OportunidadeEntrada | None]):
-    """Cria ou atualiza oportunidades pelo `codigoExterno`. Um item com erro não desfaz os outros."""
+def oportunidades(itens: list[OportunidadeEntrada | None], criar_etapas: bool = Query(False, alias="criarEtapas")):
+    """Cria ou atualiza oportunidades pelo `codigoExterno`. Um item com erro não desfaz os outros.
+    `?criarEtapas=true`: a etapa que não existir no funil é criada no fim dele."""
     _exigir_limite(itens)
-    return recebimento.oportunidades(itens, [], 1)
+    return recebimento.oportunidades(itens, [], 1, criar_etapas=criar_etapas)
 
 
 def _exigir_limite(itens: list) -> None:
@@ -82,9 +83,9 @@ def importar_leads(arquivo: UploadFile | None = File(None)):
 
 
 @r_importacao.post("/oportunidades")
-def importar_oportunidades(arquivo: UploadFile | None = File(None)):
+def importar_oportunidades(arquivo: UploadFile | None = File(None), criar_etapas: bool = Query(False, alias="criarEtapas")):
     p = importacao.ler(arquivo, importacao.COLUNAS_OPORTUNIDADE)
-    return recebimento.oportunidades([OportunidadeEntrada(**m) for m in p.linhas], p.ignoradas, 2)
+    return recebimento.oportunidades([OportunidadeEntrada(**m) for m in p.linhas], p.ignoradas, 2, criar_etapas=criar_etapas)
 
 
 @r_importacao.get("/modelo/{tipo}")

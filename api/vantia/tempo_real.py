@@ -57,6 +57,9 @@ class Conexao:
         if ev["usuarios"] is not None:
             # Evento pessoal: só para os donos. Integrações não recebem conversa interna.
             return not u.integracao and u.id in ev["usuarios"]
+        if ev["responsavel_id"] is None and ev["tipo"].startswith("lead.") and u.papel == acesso.VENDEDOR and not u.integracao:
+            # Lead sem responsável é a fila da gestão: vendedor não vê, nem em tempo real.
+            return False
         if u.integracao or u.papel == acesso.ADMIN or ev["responsavel_id"] is None:
             return True
         if u.papel == acesso.GESTOR:

@@ -147,7 +147,7 @@ def test_funil_admin_substitui_a_lista(conta):
     assert g.put("/api/funil/etapas", []).status_code == 403
 
     for corpo, msg in [([], "O funil precisa de pelo menos uma etapa."),
-                       ([{"nome": f"E{i}"} for i in range(13)], "O funil pode ter no máximo 12 etapas."),
+                       ([{"nome": f"E{i}"} for i in range(21)], "O funil pode ter no máximo 20 etapas."),
                        ([{"nome": " "}], "Toda etapa precisa de nome."),
                        ([{"nome": "x" * 61}], "Nome de etapa muito longo."),
                        ([{"nome": "A", "probabilidade": 101}], "Probabilidade vai de 0 a 100."),

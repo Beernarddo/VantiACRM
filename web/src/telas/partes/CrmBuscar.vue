@@ -102,9 +102,9 @@ async function abrirLead(l) {
                             <td><strong>{{ l.razaoSocial }}</strong>
                                 <div class="suave pequeno">{{ junta(cnpjFmt(l.cnpj), l.contatoNome, l.telefone) }}</div></td>
                             <td><Selo tipo="lead" :valor="l.status" /></td>
-                            <td>{{ l.responsavel.nome }}</td>
+                            <td><template v-if="l.responsavel">{{ l.responsavel.nome }}</template><span v-else class="suave">sem responsável</span></td>
                             <td><button v-if="l.podeAbrir" class="botao secundario mini" type="button" @click="abrirLead(l)">Abrir</button>
-                                <span v-else class="suave pequeno">Lead de {{ l.responsavel.nome }}</span></td>
+                                <span v-else class="suave pequeno">{{ l.responsavel ? 'Lead de ' + l.responsavel.nome : 'Na fila da gestão' }}</span></td>
                         </tr>
                     </tbody>
                 </table></div>

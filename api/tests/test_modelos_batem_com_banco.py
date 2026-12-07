@@ -59,7 +59,8 @@ def test_mapeamentos_configuram():
 
 
 def test_sao_as_30_entidades_e_todas_estao_mapeadas():
-    assert len(MODELOS) == 30 and len(set(MODELOS)) == 30
+    # As 30 do Java + Contrato (V32).
+    assert len(MODELOS) == 31 and len(set(MODELOS)) == 31
     mapeadas = {m.class_ for m in Base.registry.mappers if m.class_.__module__.startswith("vantia.modelos")}
     assert mapeadas == set(MODELOS)
     for nome in modelos.__all__:

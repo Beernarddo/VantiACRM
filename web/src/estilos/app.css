@@ -994,3 +994,6 @@ th .ordenar:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px;
 a.nome { text-decoration: none; cursor: pointer; border-radius: var(--raio-botao); }
 .lateral a.nome:hover span, .lateral a.nome.ativo span { color: var(--ciano); }
 .lateral a.nome.ativo img { content: url(/img/simbolo-negativo.svg); }
+
+/* Nome comprido no topo não pode empurrar o menu (o último item sumia): corta com reticências. */
+.topo .quem .topo-nome { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -119,7 +119,7 @@ export const LAYOUT_INTEGRACAO = {
         ['status', 'NOVO, EM_CONTATO, QUALIFICADO, DESCARTADO', 'Padrão NOVO.'],
         ['campanha', 'Texto', ''],
         ['origem', 'Texto', 'Ex.: Site, Indicação.'],
-        ['responsavel', 'E-mail do usuário', 'Vendedor dono do lead.'],
+        ['responsavel', 'E-mail do usuário', 'Vendedor dono do lead. "Sem responsável" deixa o lead na fila para a gestão distribuir.'],
         ['observacoes', 'Texto', ''],
     ],
     oportunidades: [
@@ -128,12 +128,13 @@ export const LAYOUT_INTEGRACAO = {
         ['empresa / cnpj', 'Texto', 'A empresa é achada pelo CNPJ ou cadastrada.'],
         ['produto', 'Texto', ''],
         ['tipo', 'Texto', 'Nova venda, Upgrade, Renovação...'],
-        ['etapa', 'Nome da etapa', 'Uma das etapas do funil.'],
+        ['etapa', 'Nome da etapa', 'Uma das etapas do funil. Na API, ?criarEtapas=true cria no fim do funil a que não existir.'],
         ['status', 'ABERTA, GANHA, PERDIDA', ''],
         ['mensalidade', 'Número', ''],
         ['instalacao', 'Número', ''],
         ['valor', 'Número', 'Valor total.'],
         ['previsaoFechamento', 'Data (AAAA-MM-DD)', ''],
+        ['dataFechamento', 'Data (AAAA-MM-DD)', 'Quando foi ganha ou perdida no outro CRM (não pode ser futura). Sem ela, vale o dia da importação.'],
         ['responsavel', 'E-mail do usuário', ''],
     ],
 };

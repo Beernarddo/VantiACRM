@@ -52,7 +52,11 @@ if (pre.cnpj || pre.telefone) conferir();
 
 async function salvar() {
     // Para o vendedor o campo de responsável não existe (null): o servidor usa o próprio vendedor.
-    const lead = await api.post('/api/leads', { ...f, responsavelId: numOuNull(responsavelId.value), extras: extras.value });
+    // Gestão: "Sem responsável" (0) manda null de propósito e o lead fica na fila.
+    const corpo = { ...f, extras: extras.value };
+    const resp = numOuNull(responsavelId.value);
+    if (resp === 0) corpo.responsavelId = null; else if (resp !== null) corpo.responsavelId = resp;
+    const lead = await api.post('/api/leads', corpo);
     aviso('Lead criado.');
     if (depois === 'outro') { app.ir('crm/criar-lead'); return; }
     if (depois === 'oportunidade') {
@@ -79,7 +83,7 @@ async function salvar() {
                 <strong>Atenção: já existe na base</strong>
                 <ul>
                     <li v-for="c in duplicado.clientes" :key="'c' + c.id">Cliente <a :href="'#/organizacao/' + c.id">{{ c.nome }}</a> · {{ c.responsavel?.nome || 'sem responsável' }}</li>
-                    <li v-for="l in duplicado.leads" :key="'l' + l.id">Lead <strong>{{ l.razaoSocial }}</strong> <Selo tipo="lead" :valor="l.status" /> · {{ l.responsavel.nome }}</li>
+                    <li v-for="l in duplicado.leads" :key="'l' + l.id">Lead <strong>{{ l.razaoSocial }}</strong> <Selo tipo="lead" :valor="l.status" /> · {{ l.responsavel?.nome || 'sem responsável' }}</li>
                 </ul>
                 <span class="pequeno">Confira antes de criar outro para não prospectar duas vezes a mesma empresa.</span>
             </div>
@@ -104,7 +108,7 @@ async function salvar() {
         <div class="grade-2 compacta">
             <div class="campo"><label for="cl-camp">Campanha</label><input id="cl-camp" v-model="f.campanha" name="campanha" maxlength="80" list="cl-camps">
                 <datalist id="cl-camps"><option v-for="c in opcoes.campanhas" :key="c" :value="c" /></datalist></div>
-            <div><CampoResponsavel v-model="responsavelId" rotulo="Responsável pelo lead" /></div>
+            <div><CampoResponsavel v-model="responsavelId" rotulo="Responsável pelo lead" fila /></div>
         </div>
         <template v-if="defs.length"><h3 class="secao-form">Informações adicionais</h3><CamposPersonalizados v-model="extras" :defs="defs" /></template>
         <div class="campo"><label for="cl-obs">Observações</label><textarea id="cl-obs" v-model="f.observacoes" name="observacoes" maxlength="2000" rows="3"></textarea></div>

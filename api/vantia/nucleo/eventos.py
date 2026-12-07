@@ -51,6 +51,9 @@ CATALOGO: dict[str, str] = {
     "contato.criado": "Contato cadastrado.",
     "contato.atualizado": "Dados do contato mudaram.",
     "contato.excluido": "Contato excluído.",
+    "contrato.criado": "Contrato do cliente cadastrado (tela ou integração).",
+    "contrato.atualizado": "Dados do contrato mudaram (valor, prazo, renovação, reativação).",
+    "contrato.encerrado": "Contrato encerrado ou cancelado.",
     # trabalho
     "atividade.criada": "Atividade (tarefa, reunião, ligação, e-mail, WhatsApp, nota) criada.",
     "atividade.concluida": "Atividade concluída.",

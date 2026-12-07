@@ -23,7 +23,9 @@ export function query(f, chaveProduto) {
     if (de) qs.set('de', de);
     if (ate) qs.set('ate', ate);
     if (f.q) qs.set('q', f.q);
-    if (f.resp) qs.set('responsavelId', f.resp);
+    // 'sem' = a fila de leads sem responsável (opção que só a gestão vê, em Leads).
+    if (f.resp === 'sem') qs.set('semResponsavel', 'true');
+    else if (f.resp) qs.set('responsavelId', f.resp);
     if (f.produto) qs.set(chaveProduto, f.produto);
     if (f.etapa) qs.set('etapaId', f.etapa);
     return qs;

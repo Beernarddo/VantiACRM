@@ -14,6 +14,7 @@ from vantia.modelos import (
     Atividade,
     CampoPersonalizadoEntidade,
     Contato,
+    Contrato,
     Lead,
     Oportunidade,
     OportunidadeStatus,
@@ -53,6 +54,8 @@ class OrganizacaoReq(Req):
     observacoes: str | None = None
     responsavel_id: int | None = None
     extras: dict | None = None
+    # Opcional e só para a gestão: sem ele, a data continua sendo a do dia em que virou cliente.
+    cliente_desde: dt.date | None = None
 
 
 class PosVendaReq(Req):
@@ -111,6 +114,8 @@ def validar(r: OrganizacaoReq) -> None:
     max_tam(r.cidade, 80, "Cidade muito longa.")
     max_tam(r.uf, 2, "Use a sigla do estado (ex.: SP).")
     max_tam(r.observacoes, 2000, "Observações muito longas.")
+    if r.cliente_desde is not None and r.cliente_desde > hoje():
+        raise invalido('"Cliente desde" não pode ser uma data no futuro.')
 
 
 def validar_pos_venda(r: PosVendaReq) -> None:
@@ -216,7 +221,11 @@ def _consulta(f: Filtro):
 
 
 def pesquisar(f: Filtro, pagina: int | None) -> dict:
-    return paginar(_consulta(f), pagina, dto)
+    from vantia.modulos.contrato import servico as contratos  # importa aqui: o módulo de contratos usa este
+
+    p = paginar(_consulta(f), pagina, dto)
+    contratos.resumir_na_carteira(p["itens"])  # contratosAtivos e valorMensalContratos de cada cliente da página
+    return p
 
 
 def resumo(f: Filtro) -> dict:
@@ -258,8 +267,10 @@ def detalhe(id_: int) -> dict:
         "relacionamentos": [{"id": r.id, "data": r.data, "tipo": r.tipo, "motivo": r.motivo, "descricao": r.descricao,
                              "contato": ref(r.contato), "autor": ref(r.usuario), "meu": r.usuario_id == meu_id,
                              "criadoEm": r.criado_em, "editadoEm": r.editado_em} for r in rels],
+        # "Quem mudou o quê" só para a gestão: o vendedor que herdou o cliente não vê o nome nem as
+        # mudanças de quem atendia antes (mesmo sigilo adotado no Nexo em 07/12/2026).
         "alteracoes": [{"campo": a.campo, "antes": a.antes, "depois": a.depois, "autor": ref(a.usuario),
-                        "data": a.criado_em} for a in alts],
+                        "data": a.criado_em} for a in alts] if eu().papel in ("ADMIN", "GESTOR") else [],
         "oportunidades": vinculos.oportunidades(Oportunidade.organizacao_id == id_),
         "atividades": vinculos.atividades(Atividade.organizacao_id == id_),
         "matriz": ref(matriz),
@@ -375,6 +386,15 @@ def marcar_como_cliente(o: Organizacao | None) -> None:
         o.cliente_desde = hoje()
 
 
+def antecipar_cliente_desde(o: Organizacao | None, quando: dt.date | None) -> None:
+    """Venda antiga importada com a data do fechamento: "cliente desde" fica com a menor data
+    entre a atual e a da venda (nunca empurra para depois)."""
+    if o is None or quando is None:
+        return
+    if o.cliente_desde is None or quando < o.cliente_desde:
+        o.cliente_desde = quando
+
+
 def pode_editar_pos_venda(o: Organizacao) -> bool:
     return ve_tudo() or o.responsavel_id is None or o.responsavel_id == eu().id
 
@@ -424,6 +444,12 @@ def _preencher(o: Organizacao, r: OrganizacaoReq) -> None:
     doc = texto(r.documento)
     o.documento = None if doc is None else texto(re.sub(r"\D", "", doc))
     o.nome_fantasia = texto(r.nome_fantasia)
+    if r.cliente_desde is not None and r.cliente_desde != o.cliente_desde:
+        # "Cliente desde" informado à mão (quem já era cliente antes do CRM): só a gestão acerta.
+        exigir_gestao()
+        if o.id is not None:
+            _registrar_alteracao(o, "clienteDesde", _str(o.cliente_desde), _str(r.cliente_desde))
+        o.cliente_desde = r.cliente_desde
     situacao = _situacao(r.situacao)
     if situacao is not None:
         o.situacao = situacao
@@ -490,6 +516,7 @@ def mesclar(principal_id: int, duplicado_id: int | None) -> dict:
     n_rel = _mover(Relacionamento, d, p)
     _mover(OrganizacaoAlteracao, d, p)
     n_anexos = _mover(Anexo, d, p)
+    _mover(Contrato, d, p)  # sem isto os contratos do duplicado seriam apagados junto com ele (on delete cascade)
 
     # Completa o que o principal não tem.
     for atributo in ("nome_fantasia", "segmento", "telefone", "email", "site", "endereco", "cidade", "uf",

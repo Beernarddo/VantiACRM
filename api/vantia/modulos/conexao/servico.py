@@ -49,7 +49,8 @@ DESTINOS: dict[str, dict] = {
         ("cnpj", "CNPJ"), ("contato", "Nome do contato"), ("telefone", "Telefone"), ("email", "E-mail"),
         ("produto", "Produto"), ("tipo", "Tipo"), ("etapa", "Etapa do funil"), ("status", "Status"),
         ("motivoPerda", "Motivo da perda"), ("mensalidade", "Mensalidade"), ("instalacao", "Instalação / valor único"),
-        ("valor", "Valor total"), ("previsaoFechamento", "Previsão de fechamento"), ("origem", "Origem"),
+        ("valor", "Valor total"), ("previsaoFechamento", "Previsão de fechamento"),
+        ("dataFechamento", "Data de fechamento (quando foi ganha ou perdida)"), ("origem", "Origem"),
         ("responsavel", "Responsável (e-mail ou nome do usuário)")]},
 }
 
@@ -196,7 +197,8 @@ def _buscar_lista(c, caminho: str, lista_em: str | None) -> list:
 
 def _dto_busca(b) -> dict:
     return {"id": b["id"], "conexaoId": b["conexao_id"], "destino": b["destino"], "caminho": b["caminho"],
-            "listaEm": b["lista_em"], "mapa": b["mapa"], "automatica": b["automatica"], "ultimaEm": b["ultima_em"],
+            "listaEm": b["lista_em"], "mapa": b["mapa"], "automatica": b["automatica"],
+            "criarEtapas": b["criar_etapas"], "ultimaEm": b["ultima_em"],
             "ultimoResultado": b["ultimo_resultado"], "ultimoOk": b["ultimo_ok"]}
 
 
@@ -327,7 +329,9 @@ def _validar_busca(d: dict) -> dict:
     obrigatorio = "razaoSocial" if destino == "LEADS" else None
     if obrigatorio and obrigatorio not in mapa:
         raise invalido("Ligue o campo \"Empresa / razão social\": sem ele o lead não é criado.")
-    return {"d": destino, "c": caminho, "l": lista_em, "m": json.dumps(mapa, ensure_ascii=False), "au": bool(d.get("automatica"))}
+    # Criar etapas só faz sentido para oportunidades (lead não tem etapa).
+    return {"d": destino, "c": caminho, "l": lista_em, "m": json.dumps(mapa, ensure_ascii=False), "au": bool(d.get("automatica")),
+            "ce": destino == "OPORTUNIDADES" and bool(d.get("criar_etapas"))}
 
 
 def _busca(bid: int):
@@ -343,8 +347,8 @@ def criar_busca(cid: int, d: dict) -> dict:
     if db().execute(text("select count(*) from conexao_buscas where conexao_id = :i"), {"i": cid}).scalar_one() >= MAX_BUSCAS:
         raise NegocioException(409, f"Limite de {MAX_BUSCAS} buscas por conexão.")
     bid = db().execute(text(
-        "insert into conexao_buscas (empresa_id, conexao_id, destino, caminho, lista_em, mapa, automatica, criado_em) "
-        "values (:e, :i, :d, :c, :l, cast(:m as jsonb), :au, :em) returning id"),
+        "insert into conexao_buscas (empresa_id, conexao_id, destino, caminho, lista_em, mapa, automatica, criar_etapas, criado_em) "
+        "values (:e, :i, :d, :c, :l, cast(:m as jsonb), :au, :ce, :em) returning id"),
         {**v, "e": eu().empresa_id, "i": cid, "em": agora()}).scalar_one()
     return _dto_busca(_busca(bid))
 
@@ -353,7 +357,7 @@ def atualizar_busca(bid: int, d: dict) -> dict:
     _busca(bid)
     v = _validar_busca(d)
     db().execute(text("update conexao_buscas set destino = :d, caminho = :c, lista_em = :l, mapa = cast(:m as jsonb), "
-                      "automatica = :au where id = :i"), {**v, "i": bid})
+                      "automatica = :au, criar_etapas = :ce where id = :i"), {**v, "i": bid})
     return _dto_busca(_busca(bid))
 
 
@@ -387,7 +391,8 @@ def rodar(bid: int) -> dict:
         if not lista:
             resumo = {"recebidos": 0, "criados": 0, "atualizados": 0, "erros": 0, "itens": []}
         else:
-            resumo = destino["gravar"](_converter(lista, b["mapa"], destino["modelo"]), [], 1)
+            mais = {"criar_etapas": True} if b["criar_etapas"] and b["destino"] == "OPORTUNIDADES" else {}
+            resumo = destino["gravar"](_converter(lista, b["mapa"], destino["modelo"]), [], 1, **mais)
     except NegocioException as e:
         _anotar(bid, False, e.mensagem)
         return {"ok": False, "erro": e.mensagem}

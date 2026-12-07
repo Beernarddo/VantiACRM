@@ -43,13 +43,17 @@ const f = reactive({
     codigoExterno: lead?.codigoExterno || '',
     observacoes: lead?.observacoes || '',
 });
-const responsavelId = ref(lead?.responsavel?.id ?? null);
+// 0 = "Sem responsável" (lead na fila); null = sem escolha (rodízio, ou o próprio vendedor).
+const responsavelId = ref(lead ? (lead.responsavel?.id ?? 0) : null);
 const extras = ref();
 // "Gerar oportunidade" e "Excluir" trocam este modal por outro; ele some e espera a resposta.
 const escondido = ref(false);
 
 async function salvar() {
-    const corpo = { ...f, responsavelId: numOuNull(responsavelId.value), extras: extras.value };
+    const corpo = { ...f, extras: extras.value };
+    // "Sem responsável" manda null DE PROPÓSITO (fila); sem escolha, o campo nem vai (o servidor decide).
+    const resp = numOuNull(responsavelId.value);
+    if (resp === 0) corpo.responsavelId = null; else if (resp !== null) corpo.responsavelId = resp;
     if (convertido) delete corpo.status;
     const salvo = lead ? await api.put('/api/leads/' + lead.id, corpo) : await api.post('/api/leads', corpo);
     aviso('Lead salvo.');
@@ -98,7 +102,7 @@ async function excluir() {
             </div>
             <div class="grade-2 compacta">
                 <div class="campo"><label for="l-cod">Código externo</label><input id="l-cod" v-model="f.codigoExterno" name="codigoExterno" maxlength="80" placeholder="id no outro CRM"></div>
-                <div><CampoResponsavel v-model="responsavelId" rotulo="Responsável" :rodizio="rodizio" /></div>
+                <div><CampoResponsavel v-model="responsavelId" rotulo="Responsável" :rodizio="rodizio" fila /></div>
             </div>
             <CamposPersonalizados v-model="extras" :defs="defs" :valores="lead?.extras" />
             <div class="campo"><label for="l-obs">Observações</label><textarea id="l-obs" v-model="f.observacoes" name="observacoes" maxlength="2000" rows="2"></textarea></div>

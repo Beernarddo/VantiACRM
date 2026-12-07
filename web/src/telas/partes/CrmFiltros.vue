@@ -1,6 +1,8 @@
 <!-- Cartão de filtros das tabelas do CRM (os antigos cartaoFiltros + ligarFiltros de telas/crm-filtros.js).
 
-         <CrmFiltros :f="f" :padrao="padrao" :opcoes="{ status: [[valor, nome]], rotuloProduto, produtos: [], etapas?, placeholder }" @mudou="recarregar" />
+         <CrmFiltros :f="f" :padrao="padrao" :opcoes="{ status: [[valor, nome]], rotuloProduto, produtos: [], etapas?, placeholder, semResponsavel? }" @mudou="recarregar" />
+
+     opcoes.semResponsavel (Leads): acrescenta "Sem responsável" ao filtro de responsável (f.resp = 'sem'), que só a gestão vê.
 
      f: o objeto reativo dos filtros da tela (status, etapa, resp, produto, periodo, de, ate, q, pagina) — o cartão
      escreve nele e avisa com @mudou (a busca espera 350 ms sem digitar). padrao(): devolve os filtros limpos. -->
@@ -52,6 +54,7 @@ function limpar() {
         <div v-if="sessao.gerencia" class="campo"><label for="cf-resp">Responsável</label>
             <select id="cf-resp" data-f="resp" @change="mudar('resp', $event)">
                 <option value="" :selected="!f.resp">Todos</option>
+                <option v-if="opcoes.semResponsavel" value="sem" :selected="f.resp === 'sem'">Sem responsável</option>
                 <option v-for="u in time" :key="u.id" :value="u.id" :selected="String(u.id) === String(f.resp ?? '')">{{ u.nome }}</option>
             </select></div>
         <div class="campo"><label for="cf-prod">{{ opcoes.rotuloProduto }}</label>

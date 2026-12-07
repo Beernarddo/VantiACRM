@@ -50,7 +50,8 @@ class Lead(DaEmpresa, Base):
     campanha: Mapped[str | None] = mapped_column(String(80))
     origem: Mapped[str | None] = mapped_column(String(60))
     observacoes: Mapped[str | None] = mapped_column(String(2000))
-    responsavel_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("usuarios.id"))
+    # Vazio = lead sem responsável: fica na fila que a gestão distribui (vendedor não vê).
+    responsavel_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("usuarios.id"))
     organizacao_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("organizacoes.id"))
     # Só o id (sem relacionamento, como no Java): a oportunidade gerada a partir deste lead.
     oportunidade_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("oportunidades.id"))
@@ -60,7 +61,7 @@ class Lead(DaEmpresa, Base):
     # Valores dos campos personalizados (JSON {"<id do campo>": valor}).
     extras: Mapped[str | None] = mapped_column(String(8000))
 
-    responsavel: Mapped["Usuario"] = relationship(foreign_keys=[responsavel_id])
+    responsavel: Mapped["Usuario | None"] = relationship(foreign_keys=[responsavel_id])
     organizacao: Mapped["Organizacao | None"] = relationship(foreign_keys=[organizacao_id])
 
     def indexar(self) -> None:

@@ -13,7 +13,9 @@ from vantia.nucleo.comum import Req, buscar
 from vantia.nucleo.db import db
 from vantia.nucleo.erros import conflito, invalido
 
-MAX_ETAPAS = 12
+MAX_ETAPAS = 20  # o mesmo teto da importação que cria etapas (recebimento.MAXIMO_ETAPAS)
+# Chance (%) da etapa criada sem informar a probabilidade (a mesma que `salvar` grava quando ela não vem).
+PROBABILIDADE_PADRAO = 0
 
 
 class EtapaReq(Req):
@@ -100,6 +102,22 @@ def criar_padrao(empresa_id: int, lista=None) -> None:
     for ordem, r in enumerate(PADRAO if lista is None else lista, start=1):
         db().add(Etapa(nome=r.nome, ordem=ordem, probabilidade=r.probabilidade or 0, empresa_id=empresa_id))
     db().flush()
+
+
+def criar_no_fim(nome: str, maximo: int) -> Etapa:
+    """Etapa nova no fim do funil, com a chance padrão (importação com "criar as etapas que faltarem").
+    `maximo` é o teto de etapas que o funil pode ter depois desta."""
+    n = nome.strip()
+    if len(n) > 60:
+        raise invalido(f'Nome de etapa muito longo: "{n[:60]}…" (máximo 60 caracteres).')
+    atuais = _em_ordem()
+    if len(atuais) >= maximo:
+        raise invalido(f'A etapa "{n}" não existe e o funil já tem {len(atuais)} etapas (máximo {maximo}): '
+                       "crie-a em Configurações > Conta e funil ou use uma etapa que já existe.")
+    e = Etapa(nome=n, ordem=max((x.ordem for x in atuais), default=0) + 1, probabilidade=PROBABILIDADE_PADRAO)
+    db().add(e)
+    db().flush()
+    return e
 
 
 def salvar(novas: list[EtapaReq | None] | None) -> list[dict]:

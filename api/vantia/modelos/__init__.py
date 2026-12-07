@@ -19,6 +19,7 @@ from vantia.modelos.automacao import Automacao, AutomacaoAcao, AutomacaoExecucao
 from vantia.modelos.campo import CampoPersonalizado, CampoPersonalizadoEntidade, CampoPersonalizadoTipo
 from vantia.modelos.canal import Canal, CanalTipo, Mensagem, MensagemDirecao, MensagemStatus
 from vantia.modelos.contato import Contato
+from vantia.modelos.contrato import Contrato, ContratoStatus
 from vantia.modelos.distribuicao import RegraDistribuicao, RegraDistribuicaoCampo
 from vantia.modelos.empresa import CampoPersonalizacao, Empresa, Personalizacao, Segmento, SegmentoEtapa
 from vantia.modelos.funil import Etapa
@@ -50,6 +51,7 @@ MODELOS = (
     RegraDistribuicao, Empresa, Etapa, ChaveApi, Lead, RegraPontuacao, Loja, LojaEvento, ModeloMensagem,
     Meta, EventoOportunidade, HistoricoOportunidade, Oportunidade, Organizacao, MotivoPerda,
     AjustePrevisao, ItemOportunidade, Produto, TabelaPreco, OrganizacaoAlteracao, Relacionamento, Usuario,
+    Contrato,  # nasceu no Vantia (não veio do Java): o que o cliente tem contratado
 )
 
 __all__ = [
@@ -60,6 +62,7 @@ __all__ = [
     "CampoPersonalizado", "CampoPersonalizadoEntidade", "CampoPersonalizadoTipo",
     "Canal", "CanalTipo", "Mensagem", "MensagemDirecao", "MensagemStatus",
     "Contato",
+    "Contrato", "ContratoStatus",
     "RegraDistribuicao", "RegraDistribuicaoCampo",
     "CampoPersonalizacao", "Empresa", "Personalizacao", "Segmento", "SegmentoEtapa",
     "Etapa",

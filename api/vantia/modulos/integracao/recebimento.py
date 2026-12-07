@@ -5,6 +5,7 @@ isolamento por empresa, mesmo histórico, mesmos eventos).
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from typing import Callable
 
@@ -16,8 +17,8 @@ from sqlalchemy.exc import IntegrityError
 from vantia.modelos import Contato, Etapa, Lead, LeadStatus, Oportunidade, OportunidadeStatus, Organizacao, Usuario
 from vantia.modulos.integracao import texto
 from vantia.modulos.integracao.texto import limpo
-from vantia.nucleo.acesso import exigir_ver
-from vantia.nucleo.comum import Req, buscar, normalizar_email
+from vantia.nucleo.acesso import eu, exigir_ver
+from vantia.nucleo.comum import Req, buscar, hoje, normalizar_email
 from vantia.nucleo.db import db
 from vantia.nucleo.erros import NegocioException, invalido
 from vantia.nucleo.eventos import publicar
@@ -25,6 +26,8 @@ from vantia.nucleo.eventos import publicar
 log = logging.getLogger("vantia.integracao")
 
 MAXIMO = 5000
+# Teto do funil quando a importação cria as etapas que faltam (criarEtapas).
+MAXIMO_ETAPAS = 20
 
 CRIADO, ATUALIZADO, ERRO = "CRIADO", "ATUALIZADO", "ERRO"
 
@@ -67,6 +70,8 @@ class OportunidadeEntrada(_Entrada):
     instalacao: str | None = None
     valor: str | None = None
     previsao_fechamento: str | None = None
+    # Quando a venda foi ganha ou perdida no outro sistema (só vale com status Ganha/Perdida).
+    data_fechamento: str | None = None
     origem: str | None = None
     responsavel: str | None = None
 
@@ -101,8 +106,16 @@ def _gravar_lead(e: LeadEntrada | None) -> tuple[int, str]:
         "codigo_externo": codigo, "razao_social": limpo(e.razao_social), "cnpj": limpo(e.cnpj),
         "contato_nome": limpo(e.contato_nome), "telefone": limpo(e.telefone), "email": limpo(e.email),
         "interesse": limpo(e.interesse), "status": None if status is None else status.name, "campanha": limpo(e.campanha),
-        "origem": limpo(e.origem), "observacoes": limpo(e.observacoes), "responsavel_id": _responsavel(e.responsavel),
+        "origem": limpo(e.origem), "observacoes": limpo(e.observacoes),
     }
+    # Responsável: "sem responsavel" = fila (vai `responsavel_id=None` DE PROPÓSITO no LeadReq);
+    # vazio = não manda o campo (quem envia ou o rodízio; na atualização, mantém o atual).
+    if _lead_sem_responsavel(e.responsavel):
+        campos["responsavel_id"] = None
+    else:
+        responsavel_id = _responsavel(e.responsavel)
+        if responsavel_id is not None:
+            campos["responsavel_id"] = responsavel_id
     if existente is not None:
         # Lead de outro vendedor responde como inexistente (não dá para sobrescrever pela planilha).
         exigir_ver(existente.responsavel_id, "Lead")
@@ -116,6 +129,19 @@ def _gravar_lead(e: LeadEntrada | None) -> tuple[int, str]:
     req = lead_servico.LeadReq(**campos)
     lead_servico.validar(req)
     return lead_servico.criar(req)["id"], CRIADO
+
+
+def _lead_sem_responsavel(quem: str | None) -> bool:
+    """O campo `responsavel` do lead pede a fila? Aceita "sem responsavel" (com ou sem acento),
+    "nenhum" e "-". Só a gestão deixa lead sem responsável (vendedor não vê a fila)."""
+    from vantia.nucleo.acesso import ve_tudo
+
+    q = limpo(quem)
+    if q is None or (q != "-" and texto.chave(q) not in ("semresponsavel", "nenhum")):
+        return False
+    if not ve_tudo():
+        raise invalido("Só administrador ou gestor pode importar lead sem responsável.")
+    return True
 
 
 def _status_lead(s: str | None) -> LeadStatus | None:
@@ -138,14 +164,17 @@ def _status_lead(s: str | None) -> LeadStatus | None:
 # ---------------------------------------------------------------- oportunidades
 
 
-def oportunidades(entrada: list[OportunidadeEntrada | None] | None, ignoradas: list[str], primeira_linha: int) -> dict:
+def oportunidades(entrada: list[OportunidadeEntrada | None] | None, ignoradas: list[str], primeira_linha: int,
+                  criar_etapas: bool = False) -> dict:
+    """criar_etapas: a etapa que não existir no funil é criada no fim dele (até MAXIMO_ETAPAS)."""
     _exigir_tamanho(entrada)
-    itens = [_executar(primeira_linha + i, None if e is None else e.codigo_externo, lambda e=e: _gravar_oportunidade(e))
+    itens = [_executar(primeira_linha + i, None if e is None else e.codigo_externo,
+                       lambda e=e: _gravar_oportunidade(e, criar_etapas))
              for i, e in enumerate(entrada)]
     return _resultado(itens, ignoradas)
 
 
-def _gravar_oportunidade(e: OportunidadeEntrada | None) -> tuple[int, str]:
+def _gravar_oportunidade(e: OportunidadeEntrada | None, criar_etapas: bool = False) -> tuple[int, str]:
     from vantia.modulos.oportunidade import servico as op_servico
 
     if e is None:
@@ -166,7 +195,8 @@ def _gravar_oportunidade(e: OportunidadeEntrada | None) -> tuple[int, str]:
         if titulo is None:
             raise invalido("Informe o título, a empresa ou o produto.")
         titulo = titulo[:160]
-    etapa_id = _etapa(e.etapa)
+    fechamento = _data_fechamento(e.data_fechamento)
+    etapa_id = _etapa(e.etapa, criar_etapas)
 
     def ou(novo, campo: str):
         """Na atualização, campo que não veio mantém o valor atual."""
@@ -190,6 +220,7 @@ def _gravar_oportunidade(e: OportunidadeEntrada | None) -> tuple[int, str]:
     req = op_servico.OportunidadeReq(**campos)
     op_servico.validar(req)
 
+    status_antes, fechada_antes = (None, None) if atual is None else (atual.status, atual.fechada_em)
     if atual is not None:
         id_ = atual.id
         if atual.status != OportunidadeStatus.ABERTA and etapa_id is not None:
@@ -200,7 +231,37 @@ def _gravar_oportunidade(e: OportunidadeEntrada | None) -> tuple[int, str]:
         id_ = op_servico.criar(req)["id"]
         acao = CRIADO
     _aplicar_status(id_, e.status, e.motivo_perda)
+    _acertar_fechamento(id_, fechamento, status_antes, fechada_antes)
     return id_, acao
+
+
+def _data_fechamento(s: str | None) -> dt.date | None:
+    d = texto.data(s, "dataFechamento")
+    if d is not None and d > hoje():
+        raise invalido(f"A data de fechamento não pode ser no futuro: {limpo(s)}")
+    return d
+
+
+def _acertar_fechamento(id_: int, fechamento: dt.date | None, status_antes: OportunidadeStatus | None,
+                        fechada_antes: dt.datetime | None) -> None:
+    """Ganhar/perder gravam "fechada em" = agora. Aqui a data volta a ser a do outro sistema
+    (`dataFechamento`); sem ela, o reenvio de uma oportunidade que já estava fechada no mesmo status
+    mantém a data que tinha. Venda ganha com data também puxa o "cliente desde" da empresa para trás."""
+    from vantia.modulos.oportunidade import servico as op_servico
+    from vantia.modulos.organizacao import servico as org_servico
+
+    o = buscar(Oportunidade, id_, "Oportunidade")
+    if o.status == OportunidadeStatus.ABERTA:
+        return
+    mesma = status_antes == o.status and fechada_antes is not None
+    if mesma and (fechamento is None or fechada_antes.date() == fechamento):
+        o.fechada_em = fechada_antes
+    elif fechamento is not None and (o.fechada_em is None or o.fechada_em.date() != fechamento):
+        # Meio-dia: não muda de dia por causa de fuso em nenhuma tela ou relatório.
+        o.fechada_em = dt.datetime.combine(fechamento, dt.time(12, 0))
+        op_servico.registrar(o, f"Data de fechamento acertada para {fechamento:%d/%m/%Y} (importação).")
+    if o.status == OportunidadeStatus.GANHA:
+        org_servico.antecipar_cliente_desde(o.organizacao, fechamento)
 
 
 def _aplicar_status(id_: int, status: str | None, motivo: str | None) -> None:
@@ -272,14 +333,21 @@ def _contato(nome: str | None, org: Organizacao | None, telefone: str | None, em
     return c
 
 
-def _etapa(nome: str | None) -> int | None:
+def _etapa(nome: str | None, criar: bool = False) -> int | None:
     k = texto.chave(nome)
     if not k:
         return None
     for e in db().execute(select(Etapa).order_by(Etapa.ordem, Etapa.id)).scalars():
         if texto.chave(e.nome) == k:
             return e.id
-    raise invalido(f'Etapa "{nome}" não existe no funil (Configurações > Conta e funil).')
+    if not criar:
+        raise invalido(f'Etapa "{nome}" não existe no funil (Configurações > Conta e funil).')
+    # A lista de etapas é do administrador (como na tela do funil); a chave de API age como ele.
+    if not eu().is_admin:
+        raise invalido(f'Etapa "{nome}" não existe no funil e só o administrador pode criar etapas.')
+    from vantia.modulos.funil import servico as funil
+
+    return funil.criar_no_fim(nome, MAXIMO_ETAPAS).id
 
 
 def _responsavel(quem: str | None) -> int | None:

@@ -20,6 +20,7 @@ const b = props.busca;
 
 const f = reactive({
     destino: b?.destino || 'LEADS', caminho: b?.caminho || '', listaEm: b?.listaEm || '', automatica: !!b?.automatica,
+    criarEtapas: !!b?.criarEtapas,
     mapa: { ...(b?.mapa || {}) },
 });
 const campos = computed(() => props.destinos[f.destino].campos);
@@ -45,6 +46,7 @@ const APELIDOS = {
     codigoExterno: ['id', 'codigo', 'code'], razaoSocial: ['razaosocial', 'empresa', 'nomeempresa', 'cliente', 'nome', 'company'],
     cnpj: ['cnpj', 'documento'], contatoNome: ['contatonome', 'contato', 'nomecontato'], contato: ['contato', 'contatonome'],
     telefone: ['telefone', 'celular', 'fone', 'phone'], email: ['email'], status: ['status', 'situacao'], etapa: ['etapa', 'fase', 'stage'],
+    dataFechamento: ['datafechamento', 'fechadaem', 'fechadoem', 'closedat'],
     origem: ['origem', 'source'], titulo: ['titulo', 'nome', 'title'], empresa: ['empresa', 'razaosocial', 'cliente'],
     valor: ['valor', 'valortotal', 'total'], mensalidade: ['mensalidade', 'valormensal'], observacoes: ['observacoes', 'observacao', 'obs'],
     interesse: ['interesse', 'produto'], produto: ['produto'], campanha: ['campanha'],
@@ -63,7 +65,8 @@ function trocarDestino() { f.mapa = {}; if (origem.value.length) sugerir(origem.
 
 async function salvar() {
     const mapa = Object.fromEntries(campos.value.map(c => [c.campo, (f.mapa[c.campo] || '').trim()]).filter(([, v]) => v));
-    const corpo = { destino: f.destino, caminho: f.caminho, listaEm: f.listaEm, mapa, automatica: f.automatica };
+    const corpo = { destino: f.destino, caminho: f.caminho, listaEm: f.listaEm, mapa, automatica: f.automatica,
+        criarEtapas: f.destino === 'OPORTUNIDADES' && f.criarEtapas };
     const salva = b ? await api.put('/api/conexoes/buscas/' + b.id, corpo) : await api.post(`/api/conexoes/${props.conexao.id}/buscas`, corpo);
     aviso('Busca salva.');
     fechar(salva);
@@ -109,6 +112,7 @@ async function salvar() {
                 <pre class="codigo">{{ JSON.stringify(leitura.exemplo, null, 2) }}</pre>
             </details>
 
+            <label v-if="f.destino === 'OPORTUNIDADES'" class="linha-check" style="margin-bottom:8px"><input v-model="f.criarEtapas" type="checkbox" name="criarEtapas"> Criar no funil as etapas que não existirem</label>
             <label class="linha-check" style="margin-bottom:12px"><input v-model="f.automatica" type="checkbox" name="automatica"> Buscar sozinho de hora em hora</label>
 
             <div class="botoes">

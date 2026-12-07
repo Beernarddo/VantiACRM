@@ -142,7 +142,8 @@ def test_filtros_e_resumo_da_tabela(conta):
     assert conta.get("/api/leads?de=amanha").json() == {"erro": "Dados inválidos."}
     assert [l["razaoSocial"] for l in conta.get("/api/leads").json()["itens"]] == ["Gama", "Beta", "Alfa"]
     r = conta.get("/api/leads/resumo").json()
-    assert r == {"total": 3, "novos": 1, "emContato": 0, "qualificados": 1, "convertidos": 0, "descartados": 1, "conversao": 0}
+    assert r == {"total": 3, "novos": 1, "emContato": 0, "qualificados": 1, "convertidos": 0, "descartados": 1, "conversao": 0,
+                 "semResponsavel": 0}
     assert conta.get("/api/leads/resumo?interesse=Telefonia").json()["conversao"] is None
     assert conta.get("/api/leads/opcoes").json() == {"interesses": ["Fibra", "Telefonia"], "campanhas": ["Black Friday", "Natal"]}
     r = conta.get("/api/leads?status=INVENTADO")

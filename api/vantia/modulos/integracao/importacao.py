@@ -52,6 +52,8 @@ COLUNAS_OPORTUNIDADE = _mapa(
     "instalacao", "instalacao taxadeinstalacao valorinstalacao",
     "valor", "valor valortotal total",
     "previsaoFechamento", "previsaofechamento previsao datafechamento previsaodefechamento",
+    # "Data fechamento" sozinho continua sendo a previsão (planilhas antigas); a data em que fechou tem títulos próprios.
+    "dataFechamento", "fechadaem fechadoem datadofechamento datadefechamento dataganho datadavenda dataencerramento",
     "origem", "origem fonte bandeira canal",
     "responsavel", "responsavel vendedor assessor emailresponsavel dono")
 

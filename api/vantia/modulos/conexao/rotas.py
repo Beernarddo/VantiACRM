@@ -23,6 +23,7 @@ class BuscaReq(Req):
     lista_em: str | None = None
     mapa: dict[str, str | None] | None = None
     automatica: bool | None = None
+    criar_etapas: bool | None = None  # só OPORTUNIDADES: cria no funil a etapa que não existir
 
 
 class TesteReq(Req):
