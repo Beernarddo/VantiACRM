@@ -3,7 +3,7 @@
 import { api } from './api.js';
 import { html, montar } from './ui.js';
 
-const ICONE = { ATRASADA: '⏰', HOJE: '📅', LEAD_NOVO: '✨', FORA_PERIODICIDADE: '📞', APROVACAO: '✅' };
+const ICONE = { ATRASADA: '⏰', HOJE: '📅', LEAD_NOVO: '✨', FORA_PERIODICIDADE: '📞', APROVACAO: '✅', MENSAGEM: '💬' };
 const CHAVE_VISTOS = 'vantia.avisados';
 let timer = null;
 
@@ -61,7 +61,7 @@ export function iniciarSino(botao, painel) {
 function avisarNavegador(itens) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const vistos = new Set(ler(CHAVE_VISTOS));
-    const novos = itens.filter(i => (i.tipo === 'ATRASADA' || i.tipo === 'HOJE' || i.tipo === 'LEAD_NOVO' || i.tipo === 'APROVACAO') && !vistos.has(i.chave));
+    const novos = itens.filter(i => (i.tipo === 'ATRASADA' || i.tipo === 'HOJE' || i.tipo === 'LEAD_NOVO' || i.tipo === 'APROVACAO' || i.tipo === 'MENSAGEM') && !vistos.has(i.chave));
     novos.slice(0, 3).forEach(i => {
         try {
             const n = new Notification(i.titulo, { body: i.detalhe, tag: i.chave, icon: '/img/apple-touch-icon-180.png' });

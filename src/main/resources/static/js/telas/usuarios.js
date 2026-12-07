@@ -17,7 +17,8 @@ export async function tela(el, ctx) {
         <div class="cabecalho">
             <div>
                 <h1>Equipe</h1>
-                <p class="suave">${lista.filter(u => u.ativo).length} ativo(s) de ${lista.length}</p>
+                <p class="suave">${lista.filter(u => u.ativo).length} ativo(s) de ${lista.length}${ctx.eu.empresa.maxUsuarios
+                    ? ` · seu plano permite até ${ctx.eu.empresa.maxUsuarios} ativos` : ''}</p>
             </div>
             ${admin ? html`<button class="botao" type="button" data-novo>Novo usuário</button>` : ''}
         </div>
@@ -37,11 +38,12 @@ export async function tela(el, ctx) {
                                 <td class="opcional">${u.gestorId ? (lista.find(g => g.id === u.gestorId)?.nome || '—') : html`<span class="suave">—</span>`}</td>
                                 <td>${!u.ativo ? html`<span class="selo cinza">Desativado</span>`
                                     : u.trocarSenha ? html`<span class="selo ambar">Primeiro acesso pendente</span>`
-                                    : html`<span class="selo verde">Ativo</span>`}</td>
+                                    : html`<span class="selo verde">Ativo</span>`}${u.doisFatores ? html` <span class="selo" title="Verificação em duas etapas ligada">2 etapas</span>` : ''}</td>
                                 <td class="opcional">${dataHora(u.ultimoAcesso)}</td>
                                 ${admin ? html`<td><div class="acoes">
                                     <button class="botao secundario mini" type="button" data-editar="${u.id}">Editar</button>
                                     ${u.id !== ctx.eu.usuario.id ? html`<button class="botao secundario mini" type="button" data-senha="${u.id}">Nova senha</button>` : ''}
+                                    ${u.doisFatores && u.id !== ctx.eu.usuario.id ? html`<button class="botao secundario mini" type="button" data-2fa="${u.id}" title="Para quem perdeu o celular">Desligar 2 etapas</button>` : ''}
                                 </div></td>` : ''}
                             </tr>`)}
                     </tbody>
@@ -55,6 +57,14 @@ export async function tela(el, ctx) {
         editar(lista.find(u => u.id === Number(b.dataset.editar)), ctx, recarregar, lista)));
     el.querySelectorAll('[data-senha]').forEach(b => b.addEventListener('click', () =>
         redefinir(lista.find(u => u.id === Number(b.dataset.senha)), recarregar)));
+    el.querySelectorAll('[data-2fa]').forEach(b => b.addEventListener('click', async () => {
+        const u = lista.find(x => x.id === Number(b.dataset['2fa']));
+        const { confirmar } = await import('../comum.js');
+        if (!await confirmar('Desligar a verificação de ' + u.nome + '?', 'Use quando a pessoa perdeu o celular e os códigos de recuperação. Ela entra só com a senha e pode ligar de novo em Meu perfil.', 'Desligar')) return;
+        await api.del('/api/usuarios/' + u.id + '/2fa');
+        aviso('Verificação desligada para ' + u.nome + '.');
+        recarregar();
+    }));
 }
 
 function novo(recarregar) {
@@ -137,7 +147,7 @@ function redefinir(u, recarregar) {
     });
 }
 
-function mostrarSenha(u, senha, titulo) {
+export function mostrarSenha(u, senha, titulo) {
     const { el } = modal(html`
         <h2>${titulo}</h2>
         <p>Passe estes dados para <strong>${u.nome}</strong>. A senha aparece só agora.</p>

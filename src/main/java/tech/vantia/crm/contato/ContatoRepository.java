@@ -27,6 +27,13 @@ public interface ContatoRepository extends JpaRepository<Contato, Long> {
                or lower(coalesce(c.departamento, '')) like :q or coalesce(c.buscaTelefones, '') like :tel""")
     Page<Contato> pesquisar(@Param("q") String q, @Param("tel") String telefoneDigitos, Pageable pagina);
 
+    /** Pré-filtro por telefone (quem chama confere o número exato). */
+    @Query("select c from Contato c left join fetch c.organizacao where c.buscaTelefones like :final8")
+    List<Contato> porFinalDeTelefone(@Param("final8") String final8);
+
+    @Query("select c from Contato c left join fetch c.organizacao where lower(c.email) = :email")
+    List<Contato> porEmail(@Param("email") String email);
+
     @Query("select c from Contato c where c.organizacao.id = :orgId order by lower(c.nome)")
     List<Contato> daOrganizacao(@Param("orgId") Long organizacaoId);
 

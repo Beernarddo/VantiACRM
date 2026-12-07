@@ -38,8 +38,17 @@ public class PainelService {
 
     public record MotivoPerda(String motivo, long quantidade, BigDecimal valor) { }
 
+    /** Um trecho do período (dia, semana ou mês) para o gráfico de evolução. */
+    public record Ponto(LocalDate inicio, long criadas, long ganhas, long perdidas, BigDecimal valorGanho) { }
+
+    /**
+     * porOrigem/porProduto/porTipo usam a mesma linha do vendedor (sem id; atividades ficam em 0,
+     * porque atividade não tem origem nem produto). agrupamento = DIA, SEMANA ou MES.
+     */
     public record Relatorio(LocalDate de, LocalDate ate, List<LinhaVendedor> vendedores, LinhaVendedor total,
-                            List<MotivoPerda> motivosPerda) { }
+                            List<MotivoPerda> motivosPerda, List<LinhaVendedor> porOrigem,
+                            List<LinhaVendedor> porProduto, List<LinhaVendedor> porTipo,
+                            String agrupamento, List<Ponto> evolucao) { }
 
     /** Oportunidade sem mudar de etapa há este tanto de dias conta como "parada". */
     static final int DIAS_PARADA = 14;
@@ -127,7 +136,61 @@ public class PainelService {
                 .sorted(Comparator.comparingLong(MotivoPerda::quantidade).reversed())
                 .toList();
 
-        return new Relatorio(de, ate, linhas, total, motivos);
+        String agrupamento = de.plusDays(31).isAfter(ate) ? "DIA" : de.plusDays(183).isAfter(ate) ? "SEMANA" : "MES";
+        return new Relatorio(de, ate, linhas, total, motivos,
+                porGrupo(criadas, fechadas, Oportunidade::getOrigem),
+                porGrupo(criadas, fechadas, Oportunidade::getProduto),
+                porGrupo(criadas, fechadas, Oportunidade::getTipo),
+                agrupamento, evolucao(de, ate, agrupamento, criadas, fechadas));
+    }
+
+    /** Mesmos números do vendedor, agrupados por um texto da oportunidade (origem, produto, tipo). */
+    private static List<LinhaVendedor> porGrupo(List<Oportunidade> criadas, List<Oportunidade> fechadas,
+                                                java.util.function.Function<Oportunidade, String> campo) {
+        java.util.function.Function<Oportunidade, String> chave = o -> {
+            String v = campo.apply(o);
+            return v == null || v.isBlank() ? "(não informado)" : v.trim();
+        };
+        Map<String, List<Oportunidade>> c = criadas.stream().collect(Collectors.groupingBy(chave));
+        Map<String, List<Oportunidade>> f = fechadas.stream().collect(Collectors.groupingBy(chave));
+        Set<String> nomes = new TreeSet<>(c.keySet());
+        nomes.addAll(f.keySet());
+        return nomes.stream()
+                .map(n -> linha(new Ref(null, n), c.getOrDefault(n, List.of()), f.getOrDefault(n, List.of()), List.of()))
+                .sorted(Comparator.comparing(LinhaVendedor::valorGanho).reversed().thenComparing(l -> l.vendedor().nome()))
+                .toList();
+    }
+
+    private static LocalDate inicioDoTrecho(LocalDate d, String agrupamento) {
+        return switch (agrupamento) {
+            case "SEMANA" -> d.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+            case "MES" -> d.withDayOfMonth(1);
+            default -> d;
+        };
+    }
+
+    private static LocalDate proximoTrecho(LocalDate d, String agrupamento) {
+        return switch (agrupamento) {
+            case "SEMANA" -> d.plusWeeks(1);
+            case "MES" -> d.plusMonths(1);
+            default -> d.plusDays(1);
+        };
+    }
+
+    /** Criadas contam na data de criação; ganhas e perdidas, na data do fechamento. Trechos vazios entram com zero. */
+    private static List<Ponto> evolucao(LocalDate de, LocalDate ate, String agrupamento,
+                                        List<Oportunidade> criadas, List<Oportunidade> fechadas) {
+        Map<LocalDate, List<Oportunidade>> c = criadas.stream()
+                .collect(Collectors.groupingBy(o -> inicioDoTrecho(o.getCriadoEm().toLocalDate(), agrupamento)));
+        Map<LocalDate, List<Oportunidade>> f = fechadas.stream()
+                .collect(Collectors.groupingBy(o -> inicioDoTrecho(o.getFechadaEm().toLocalDate(), agrupamento)));
+        List<Ponto> pontos = new ArrayList<>();
+        for (LocalDate d = inicioDoTrecho(de, agrupamento); !d.isAfter(ate); d = proximoTrecho(d, agrupamento)) {
+            List<Oportunidade> fech = f.getOrDefault(d, List.of());
+            List<Oportunidade> ganhas = fech.stream().filter(o -> o.getStatus() == Oportunidade.Status.GANHA).toList();
+            pontos.add(new Ponto(d, c.getOrDefault(d, List.of()).size(), ganhas.size(), fech.size() - ganhas.size(), soma(ganhas)));
+        }
+        return pontos;
     }
 
     private static List<Oportunidade> filtrar(List<Oportunidade> ops, Long responsavelId) {

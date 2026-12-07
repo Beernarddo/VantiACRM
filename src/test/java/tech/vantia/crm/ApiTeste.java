@@ -39,6 +39,36 @@ public abstract class ApiTeste {
 
     protected record Membro(long id, String token) { }
 
+    /** Equipe Vantia no Console (operador criado na subida pela lista do perfil de teste). */
+    protected static final String OPERADOR = "vantia-staff@teste.com";
+    private static String segredoOperador;
+
+    protected String console() throws Exception {
+        JsonNode e = corpo(post("/api/console/publico/entrar", null, Map.of("email", OPERADOR, "senha", SENHA)));
+        if (e.hasNonNull("configurar")) {
+            segredoOperador = e.get("segredo").asText();
+            return corpo(post("/api/console/publico/configurar-2fa", null, Map.of("desafio", e.get("configurar").asText(),
+                    "codigo", tech.vantia.crm.auth.Totp.agora(segredoOperador)))).get("token").asText();
+        }
+        return corpo(post("/api/console/publico/codigo", null, Map.of("desafio", e.get("desafio").asText(),
+                "codigo", tech.vantia.crm.auth.Totp.agora(segredoOperador)))).get("token").asText();
+    }
+
+    private static final java.util.Map<String, String> SUPORTES = new java.util.HashMap<>();
+
+    /** suporte() com cache por conta (um login no Console basta por teste). */
+    protected String sup(Conta c) throws Exception {
+        String t = SUPORTES.get(c.token());
+        if (t == null) { t = suporte(c.token()); SUPORTES.put(c.token(), t); }
+        return t;
+    }
+
+    /** Sessão de suporte da Vantia na conta (abre as configurações que só a Vantia mexe). */
+    protected String suporte(String tokenDaConta) throws Exception {
+        long empresa = corpo(get("/api/eu", tokenDaConta)).get("empresa").get("id").asLong();
+        return corpo(post("/api/console/contas/" + empresa + "/suporte", console(), null)).get("token").asText();
+    }
+
     /** Cria um usuário na empresa do admin, já com a senha provisória trocada. */
     protected Membro novoMembro(String tokenAdmin, String papel) throws Exception {
         String email = papel.toLowerCase() + "-" + UUID.randomUUID() + "@teste.com";

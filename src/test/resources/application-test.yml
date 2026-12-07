@@ -9,3 +9,13 @@ vantia:
     secret: segredo-de-teste-com-mais-de-32-caracteres-123456
   automacoes:
     cron: "-"
+  cofre:
+    chave: cofre-de-teste-123456
+  plataforma:
+    admins: vantia-staff@teste.com
+  push:
+    cron: "-"
+  teste:
+    cron: "-"
+  console:
+    senha-inicial: senhaForte123

@@ -46,6 +46,28 @@ public class Usuario extends EntidadeDaEmpresa {
     public Long getGestorId() { return gestorId; }
     public void setGestorId(Long gestorId) { this.gestorId = gestorId; }
 
+    /** Equipe da Vantia (área Vantia Tech). Definido na subida pela lista vantia.plataforma.admins. */
+    @Column(nullable = false)
+    private boolean plataforma;
+
+    /** Verificação em duas etapas: segredo TOTP e códigos de recuperação, cifrados pelo Cofre. */
+    @Column(name = "totp_segredo", length = 300)
+    private String totpSegredo;
+
+    @Column(name = "totp_ativo", nullable = false)
+    private boolean totpAtivo;
+
+    @Column(name = "totp_recuperacao", length = 1000)
+    private String totpRecuperacao;
+
+    public boolean isPlataforma() { return plataforma; }
+    public String getTotpSegredo() { return totpSegredo; }
+    public void setTotpSegredo(String v) { this.totpSegredo = v; }
+    public boolean isTotpAtivo() { return totpAtivo; }
+    public void setTotpAtivo(boolean v) { this.totpAtivo = v; }
+    public String getTotpRecuperacao() { return totpRecuperacao; }
+    public void setTotpRecuperacao(String v) { this.totpRecuperacao = v; }
+
     protected Usuario() { }
 
     public Usuario(String nome, String email, String senhaHash, Papel papel) {

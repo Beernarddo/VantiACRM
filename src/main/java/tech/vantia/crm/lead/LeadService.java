@@ -175,6 +175,7 @@ public class LeadService {
             throw new NegocioException(HttpStatus.CONFLICT, "Lead já convertido em oportunidade não pode ser excluído.");
         }
         repo.delete(l);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("EXCLUSAO", "Lead #" + l.getId() + " " + l.getRazaoSocial());
     }
 
     /**

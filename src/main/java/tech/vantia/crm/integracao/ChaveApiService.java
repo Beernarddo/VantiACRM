@@ -59,6 +59,7 @@ public class ChaveApiService {
         RANDOM.nextBytes(bytes);
         String segredo = PREFIXO + HexFormat.of().formatHex(bytes);
         ChaveApi c = repo.save(new ChaveApi(nome.trim(), segredo.substring(0, 12), hash(segredo), refs.eu()));
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("CHAVE_API", "Criou a chave " + c.getNome());
         return new ChaveCriada(ChaveDto.de(c), segredo);
     }
 
@@ -71,7 +72,9 @@ public class ChaveApiService {
     }
 
     public void revogar(Long id) {
-        repo.buscar(id).orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND, "Chave não encontrada.")).setRevogada(true);
+        var ch = repo.buscar(id).orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND, "Chave não encontrada."));
+        ch.setRevogada(true);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("CHAVE_API", "Revogou a chave " + ch.getNome());
     }
 
     public static String hash(String segredo) {

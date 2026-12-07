@@ -146,8 +146,7 @@ export async function formPosVenda(org) {
             <form novalidate>
                 <div class="erro-form" role="alert"></div>
                 <div class="grade-2 compacta">
-                    <div class="campo"><label for="pv-farol">Farol</label>${sel('farol', op.farois, org.farol, 'Sem farol')}
-                        <div class="dica">Roxo = cliente que não deve ser contatado.</div></div>
+                    <div class="campo"><label for="pv-farol">Farol</label>${sel('farol', op.farois, org.farol, 'Sem farol')}</div>
                     <div class="campo"><label for="pv-periodicidade">Periodicidade de contato</label>${sel('periodicidade', op.periodicidades, org.periodicidade)}</div>
                 </div>
                 <div class="campo"><label for="pv-statusPosVenda">Status do pós-venda</label>${sel('statusPosVenda', op.motivos, org.statusPosVenda)}</div>
@@ -185,7 +184,6 @@ export async function formRelacionamento(org, contatos, { registro, tipoInicial,
         const { el, fechar } = modal(html`
             <h2>${registro ? 'Corrigir registro' : 'Registrar contato'}</h2>
             <p class="suave">${org.nome}</p>
-            ${org.farol === 'Roxo' ? html`<div class="alerta-roxo">Farol <strong>ROXO</strong>: este cliente está marcado como <strong>não contatar</strong>.</div>` : ''}
             <form novalidate>
                 <div class="erro-form" role="alert"></div>
                 <div class="campo"><span class="rotulo">Como foi</span>

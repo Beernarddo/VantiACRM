@@ -1,10 +1,9 @@
-// CRM > Clientes > Carteira: lista de clientes como o Pós Venda do Nexo (farol, periodicidade,
-// último contato, "sem contato +30d", "fora da periodicidade").
+// Relacionamento > Carteira: lista de clientes (farol, último contato, "sem contato +30d").
 import { api } from '../api.js';
 import { html, montar } from '../ui.js';
 import { cnpjFmt, data, seloSituacao, seloFarol, formOrganizacao, paginacao, gerencia, equipe, SITUACAO } from '../comum.js';
 
-const padrao = () => ({ q: '', resp: null, situacao: '', farol: '', sem30: false, fora: false, pagina: 0 });
+const padrao = () => ({ q: '', resp: null, situacao: '', farol: '', sem30: false, pagina: 0 });
 const f = padrao();
 
 export async function tela(el, ctx) {
@@ -15,7 +14,6 @@ export async function tela(el, ctx) {
     const lista = new URLSearchParams(base);
     if (f.farol) lista.set('farol', f.farol);
     if (f.sem30) lista.set('semContato30', 'true');
-    if (f.fora) lista.set('foraDaPeriodicidade', 'true');
     lista.set('pagina', f.pagina);
     const [r, resumo, time] = await Promise.all([
         api.get('/api/organizacoes?' + lista),
@@ -42,11 +40,10 @@ export async function tela(el, ctx) {
                 <select data-situacao><option value="">Todas</option>
                     ${Object.entries(SITUACAO).map(([k, n]) => html`<option value="${k}" ${k === f.situacao ? 'selected' : ''}>${n}</option>`)}</select></label>
             ${chip(f.sem30, html`data-sem30`, html`⏰ Sem contato +30d <span class="contagem">${resumo.semContato30}</span>`)}
-            ${chip(f.fora, html`data-fora`, html`Fora da periodicidade <span class="contagem">${resumo.foraDaPeriodicidade}</span>`)}
         </div>
         <div class="chips" role="group" aria-label="Farol">
             ${chip(!f.farol, html`data-farol=""`, html`Todos os faróis`)}
-            ${['Verde', 'Amarelo', 'Vermelho', 'Roxo'].map(x => chip(f.farol === x, html`data-farol="${x}"`,
+            ${['Verde', 'Amarelo', 'Vermelho'].map(x => chip(f.farol === x, html`data-farol="${x}"`,
                 html`<span class="farol farol-${x.toLowerCase()}"><span class="bolinha" aria-hidden="true"></span>${x}</span> <span class="contagem">${resumo.porFarol[x]}</span>`))}
             ${chip(f.farol === 'SEM', html`data-farol="SEM"`, html`Sem farol <span class="contagem">${resumo.porFarol.SEM}</span>`)}
         </div>
@@ -63,13 +60,12 @@ export async function tela(el, ctx) {
                             <td>${seloSituacao(c.situacao)}</td>
                             <td>${seloFarol(c.farol)}</td>
                             <td class="opcional">${c.statusPosVenda || html`<span class="suave">—</span>`}</td>
-                            <td class="${c.foraDaPeriodicidade ? 'atrasada' : ''}">${c.ultimoContato ? data(c.ultimoContato) : html`<span class="${c.foraDaPeriodicidade ? '' : 'suave'}">nunca</span>`}
-                                ${c.foraDaPeriodicidade ? html`<div class="pequeno">fora da periodicidade</div>` : ''}</td>
+                            <td>${c.ultimoContato ? data(c.ultimoContato) : html`<span class="suave">nunca</span>`}</td>
                             <td class="opcional">${c.periodicidade || html`<span class="suave">—</span>`}</td>
                         </tr>`)}</tbody>
                 </table></div>
                 ${paginacao(r)}` : html`
-                <div class="vazio"><strong>Nenhum cliente ${f.q || f.farol || f.sem30 || f.fora || f.situacao || f.resp ? 'com esses filtros' : 'cadastrado'}</strong>
+                <div class="vazio"><strong>Nenhum cliente ${f.q || f.farol || f.sem30 || f.situacao || f.resp ? 'com esses filtros' : 'cadastrado'}</strong>
                     Cadastre pelo botão "Cadastrar cliente". Venda ganha também transforma a empresa em cliente ativo.</div>`}
         </section>`);
 
@@ -87,7 +83,6 @@ export async function tela(el, ctx) {
     el.querySelector('[data-resp]').addEventListener('change', e => mudar({ resp: e.target.value || null }));
     el.querySelector('[data-situacao]').addEventListener('change', e => mudar({ situacao: e.target.value }));
     el.querySelector('[data-sem30]').addEventListener('click', () => mudar({ sem30: !f.sem30 }));
-    el.querySelector('[data-fora]').addEventListener('click', () => mudar({ fora: !f.fora }));
     el.querySelectorAll('[data-farol]').forEach(b => b.addEventListener('click', () => mudar({ farol: b.dataset.farol })));
     el.querySelectorAll('[data-pagina]').forEach(b => b.addEventListener('click', () => { f.pagina = Number(b.dataset.pagina); recarregar(); }));
     el.querySelectorAll('tr[data-id]').forEach(tr => tr.addEventListener('click', e => {

@@ -42,4 +42,27 @@ public class AuthController {
     public AuthService.Sessao entrar(@Valid @RequestBody EntrarReq r) {
         return auth.entrar(r.email(), r.senha());
     }
+
+    public record CodigoReq(@NotBlank String desafio, @NotBlank(message = "Digite o código.") String codigo) { }
+    public record EsqueciReq(@NotBlank(message = "Informe seu e-mail.") String email) { }
+    public record RedefinirReq(@NotBlank String token, @NotBlank(message = "Informe a nova senha.") String senha) { }
+
+    /** Segundo passo do login com verificação em duas etapas. */
+    @PostMapping("/entrar/2fa")
+    public AuthService.Sessao entrarComCodigo(@Valid @RequestBody CodigoReq r) {
+        return auth.entrarComCodigo(r.desafio(), r.codigo());
+    }
+
+    /** Sempre 200 (não revela se o e-mail tem conta). */
+    @PostMapping("/esqueci")
+    public java.util.Map<String, Boolean> esqueci(@Valid @RequestBody EsqueciReq r) {
+        auth.esqueciSenha(r.email());
+        return java.util.Map.of("ok", true);
+    }
+
+    @PostMapping("/redefinir")
+    public java.util.Map<String, Boolean> redefinir(@Valid @RequestBody RedefinirReq r) {
+        auth.redefinirSenha(r.token(), r.senha());
+        return java.util.Map.of("ok", true);
+    }
 }

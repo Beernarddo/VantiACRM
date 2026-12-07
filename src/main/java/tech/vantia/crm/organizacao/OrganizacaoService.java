@@ -308,6 +308,7 @@ public class OrganizacaoService {
     public void excluir(Long id) {
         Acesso.exigirGestao();
         Organizacao o = buscar(id);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("EXCLUSAO", "Cliente #" + o.getId() + " " + o.getNome());
         long ligados = contatos.contarDaOrganizacao(id) + oportunidades.contarDaOrganizacao(id)
                 + atividades.contarDaOrganizacao(id) + relacionamentos.contarDaOrganizacao(id);
         if (ligados > 0) {

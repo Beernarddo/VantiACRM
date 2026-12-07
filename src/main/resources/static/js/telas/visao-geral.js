@@ -1,7 +1,7 @@
 // Visão Geral (como a do Nexo): abas Atividades e Oportunidades, período e responsável.
 import { api } from '../api.js';
 import { html, montar, aviso } from '../ui.js';
-import { moduloLigado } from '../perfil.js';
+import { moduloLigado, temModulo } from '../perfil.js';
 import {
     reais, reaisCurto, data, barras, itemAtividade, ligarAtividades, gerencia, equipe, TIPO_ATIVIDADE,
 } from '../comum.js';
@@ -20,7 +20,9 @@ function intervalo() {
 
 const ABAS = { prioridades: 'Prioridades do dia', oportunidades: 'Oportunidades', leads: 'Leads', atividades: 'Atividades', metas: 'Metas', previsao: 'Previsão' };
 // Leads some quando a empresa desligou a prospecção (Configurações › Personalização).
-const abasVisiveis = () => Object.fromEntries(Object.entries(ABAS).filter(([k]) => k !== 'leads' || moduloLigado('leads')));
+const PLANO_DA_ABA = { metas: 'metas', previsao: 'previsao' };
+const abasVisiveis = () => Object.fromEntries(Object.entries(ABAS).filter(([k]) => (k !== 'leads' || moduloLigado('leads'))
+    && (!PLANO_DA_ABA[k] || temModulo(PLANO_DA_ABA[k]))));
 const abasHtml = aba => html`
     <div class="abas-pilula" role="tablist">
         ${Object.entries(abasVisiveis()).map(([k, nome]) => html`

@@ -1,6 +1,7 @@
 // Ficha da oportunidade: etapas, ganhar/perder, atividades e histórico.
 import { api } from '../api.js';
 import { html, montar, aviso, dataHora, modal, aoEnviar } from '../ui.js';
+import { temModulo } from '../perfil.js';
 import {
     reais, data, seloStatus, formOportunidade, formAtividade, formPerder, listaAtividades, ligarAtividades,
     confirmar, gerencia, diasDesde, camposDe, mostrarCampos, campoOp,
@@ -9,7 +10,7 @@ import {
 export async function tela(el, ctx) {
     const id = Number(ctx.params[0]);
     const [d, defs, itens, nomesCampos] = await Promise.all([api.get('/api/oportunidades/' + id), camposDe('OPORTUNIDADE'),
-        api.get('/api/oportunidades/' + id + '/itens'), api.get('/api/funil/etapas/campos').catch(() => [])]);
+        temModulo('propostas') ? api.get('/api/oportunidades/' + id + '/itens') : null, api.get('/api/funil/etapas/campos').catch(() => [])]);
     const o = d.oportunidade;
     const aberta = o.status === 'ABERTA';
     const idxAtual = d.etapas.findIndex(e => e.id === o.etapa.id);
@@ -51,7 +52,7 @@ export async function tela(el, ctx) {
 
         <div class="ficha">
             <div>
-                <section class="cartao">
+                ${itens ? html`<section class="cartao">
                     <div class="cabecalho" style="margin-bottom:8px"><h2 style="margin:0">Proposta</h2>
                         <div class="acoes-ficha">
                             ${aberta ? html`<button class="botao secundario mini" type="button" data-itens>${itens.itens.length ? 'Editar itens' : '+ Itens da proposta'}</button>` : ''}
@@ -61,7 +62,7 @@ export async function tela(el, ctx) {
                         </div></div>
                     ${quadroAprovacao(o, ctx)}
                     ${tabelaItens(itens)}
-                </section>
+                </section>` : ''}
                 <section class="cartao" data-anexos></section>
                 <section class="cartao">
                     <h2>Atividades</h2>

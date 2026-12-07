@@ -59,7 +59,7 @@ class PersonalizacaoTest extends ApiTeste {
                         "produto", Map.of("visivel", false, "rotulo", "Produto")),
                 "tipos", List.of("Site", " site ", "Balcão", ""));
         assertThat(status(put("/api/empresa/personalizacao", g.token(), ajuste))).isEqualTo(403);
-        JsonNode p = corpo(put("/api/empresa/personalizacao", a.token(), ajuste)).get("personalizacao");
+        JsonNode p = corpo(put("/api/empresa/personalizacao", sup(a), ajuste)).get("personalizacao");
         assertThat(p.get("modulosDesligados").toString()).isEqualTo("[\"agenda\"]");
         assertThat(p.get("campos").get("instalacao").get("rotulo").asText()).isEqualTo("Frete");
         // Valor nunca some e volta ao nome original quando vazio.
@@ -71,7 +71,7 @@ class PersonalizacaoTest extends ApiTeste {
         assertThat(corpo(get("/api/empresa/personalizacao", g.token())).get("modulosDesligados").toString()).contains("agenda");
 
         // Aplicar modelo sem oportunidades: troca funil e motivos.
-        corpo(post("/api/empresa/segmento", a.token(), Map.of("segmento", "SERVICOS", "trocarFunil", true)));
+        corpo(post("/api/empresa/segmento", sup(a), Map.of("segmento", "SERVICOS", "trocarFunil", true)));
         assertThat(nomes(corpo(get("/api/funil/etapas", a.token())))).containsExactly("Diagnóstico", "Proposta", "Negociação", "Contrato");
         assertThat(nomes(corpo(get("/api/motivos-perda", a.token())))).contains("Projeto adiado");
         JsonNode eu = corpo(get("/api/eu", a.token())).get("empresa");
@@ -80,11 +80,11 @@ class PersonalizacaoTest extends ApiTeste {
 
         // Com oportunidade, o funil não é trocado (409), mas sem trocar funil o modelo aplica.
         post("/api/oportunidades", a.token(), Map.of("titulo", "Projeto X", "valor", 100));
-        assertThat(status(post("/api/empresa/segmento", a.token(), Map.of("segmento", "GENERICO", "trocarFunil", true)))).isEqualTo(409);
+        assertThat(status(post("/api/empresa/segmento", sup(a), Map.of("segmento", "GENERICO", "trocarFunil", true)))).isEqualTo(409);
         assertThat(nomes(corpo(get("/api/funil/etapas", a.token())))).containsExactly("Diagnóstico", "Proposta", "Negociação", "Contrato");
-        corpo(post("/api/empresa/segmento", a.token(), Map.of("segmento", "GENERICO", "trocarFunil", false)));
+        corpo(post("/api/empresa/segmento", sup(a), Map.of("segmento", "GENERICO", "trocarFunil", false)));
         assertThat(corpo(get("/api/eu", a.token())).get("empresa").get("personalizacao").get("campos").get("tipo").get("visivel").asBoolean()).isFalse();
-        assertThat(status(post("/api/empresa/segmento", a.token(), Map.of("segmento", "???")))).isEqualTo(400);
+        assertThat(status(post("/api/empresa/segmento", sup(a), Map.of("segmento", "???")))).isEqualTo(400);
         assertThat(status(post("/api/empresa/segmento", g.token(), Map.of("segmento", "GENERICO")))).isEqualTo(403);
     }
 }

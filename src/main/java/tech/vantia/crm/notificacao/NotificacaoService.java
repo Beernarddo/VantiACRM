@@ -27,7 +27,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class NotificacaoService {
 
-    public enum Tipo { ATRASADA, HOJE, LEAD_NOVO, FORA_PERIODICIDADE, APROVACAO }
+    public enum Tipo { ATRASADA, HOJE, LEAD_NOVO, FORA_PERIODICIDADE, APROVACAO, MENSAGEM }
 
     /** chave = identificador estável (o navegador usa para avisar só do que é novo). */
     public record Item(String chave, Tipo tipo, String titulo, String detalhe, String link, LocalDateTime quando) { }
@@ -57,6 +57,12 @@ public class NotificacaoService {
 
     private static final int MAX = 15;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.vantia.crm.canal.MensagemService mensagens;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.vantia.crm.chat.ChatService chat;
+
     private final AtividadeRepository atividades;
     private final LeadRepository leads;
     private final OrganizacaoRepository organizacoes;
@@ -77,8 +83,8 @@ public class NotificacaoService {
         var atrasadas = atividades.pendentesEntre(LocalDateTime.of(2000, 1, 1, 0, 0), agora, false, so, PageRequest.of(0, MAX));
         var hoje = atividades.pendentesEntre(agora, amanha, false, so, PageRequest.of(0, MAX));
         var novos = leads.novosDe(eu, PageRequest.of(0, MAX));
-        List<Organizacao> fora = organizacoes.comPeriodicidadeDe(eu).stream().filter(NotificacaoService::fora)
-                .sorted(Comparator.comparing(o -> o.getUltimoContato() == null ? LocalDate.MIN : o.getUltimoContato())).toList();
+        // "Fora da periodicidade" saiu do produto (pedido do usuário em 2026-12-02).
+        List<Organizacao> fora = List.of();
 
         List<Item> itens = new ArrayList<>();
         atrasadas.forEach(a -> itens.add(new Item("a" + a.getId() + "-atr", Tipo.ATRASADA, a.getTitulo(),
@@ -96,7 +102,21 @@ public class NotificacaoService {
 
         List<Item> aprov = aprovacoes();
         itens.addAll(0, aprov);
-        long total = atrasadas.getTotalElements() + hoje.getTotalElements() + novos.size() + fora.size() + aprov.size();
+        // Mensagens de WhatsApp recebidas e ainda não abertas (uma linha por número).
+        java.util.Map<String, Item> porNumero = new java.util.LinkedHashMap<>();
+        mensagens.naoLidasMinhas().forEach(m -> porNumero.putIfAbsent(m.numero(), new Item("m" + m.id(), Tipo.MENSAGEM,
+                m.contato() != null ? m.contato().nome() : (m.nomeExterno() != null ? m.nomeExterno() : "+" + m.numero()),
+                m.texto().length() > 90 ? m.texto().substring(0, 90) + "…" : m.texto(),
+                "#/conversas/" + m.canal() + "/" + m.numero(), m.criadoEm())));
+        // Chat interno: uma linha por pessoa ou grupo com mensagem não lida.
+        for (Object[] c : chat.naoLidasParaSino()) {
+            String txt = (String) c[3];
+            porNumero.putIfAbsent(c[0] + ":" + c[1], new Item("c" + c[5], Tipo.MENSAGEM, (String) c[2],
+                    txt.length() > 90 ? txt.substring(0, 90) + "…" : txt, "#/conversas/" + c[0] + "/" + c[1], (LocalDateTime) c[4]));
+        }
+        List<Item> msgs = new ArrayList<>(porNumero.values()).subList(0, Math.min(MAX, porNumero.size()));
+        itens.addAll(0, msgs);
+        long total = atrasadas.getTotalElements() + hoje.getTotalElements() + novos.size() + fora.size() + aprov.size() + msgs.size();
         return new Resumo((int) total, atrasadas.getTotalElements(), hoje.getTotalElements(), novos.size(), fora.size(), itens,
                 aprov.size());
     }

@@ -40,8 +40,14 @@ public class JwtFilter extends OncePerRequestFilter {
     private final ChaveApiRepository chaves;
     private final ChaveApiService chaveService;
 
+    private final tech.vantia.crm.console.OperadorService operadores;
+    private final RegistroDeUso uso;
+
     public JwtFilter(JwtService jwt, UsuarioRepository usuarios, EmpresaRepository empresas,
-                     ChaveApiRepository chaves, ChaveApiService chaveService) {
+                     ChaveApiRepository chaves, ChaveApiService chaveService, tech.vantia.crm.console.OperadorService operadores,
+                     RegistroDeUso uso) {
+        this.operadores = operadores;
+        this.uso = uso;
         this.jwt = jwt;
         this.usuarios = usuarios;
         this.empresas = empresas;
@@ -98,10 +104,25 @@ public class JwtFilter extends OncePerRequestFilter {
     private boolean autenticar(String token, HttpServletRequest req, HttpServletResponse res) throws IOException {
         long usuarioId;
         long empresaId;
+        String suporte;
+        boolean rotaConsole = req.getRequestURI().startsWith("/api/console/");
         try {
             Claims c = jwt.ler(token);
+            // O desafio da verificação em duas etapas não é sessão.
+            if (c.get("etapa") != null) return negar(res, 401, "Sessão inválida.");
+            // Console Vantia: login da equipe Vantia só abre /api/console; login de cliente não abre o console.
+            if (c.get("op") != null) {
+                if (!rotaConsole) return negar(res, 401, "Login do Console não vale no CRM.");
+                var op = operadores.carregar(Long.parseLong(c.getSubject()));
+                if (op == null) return negar(res, 401, "Acesso ao Console desativado.");
+                SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(op, null,
+                        List.of(new SimpleGrantedAuthority("ROLE_CONSOLE"))));
+                return true;
+            }
+            if (rotaConsole) return negar(res, 401, "Entre no Console Vantia.");
             usuarioId = Long.parseLong(c.getSubject());
             empresaId = ((Number) c.get("emp")).longValue();
+            suporte = (String) c.get("supNome");
         } catch (Exception e) {
             return negar(res, 401, "Sessão expirada. Entre de novo.");
         }
@@ -109,12 +130,16 @@ public class JwtFilter extends OncePerRequestFilter {
 
         TenantContext.definir(empresaId);
         Optional<Usuario> u = usuarios.buscar(usuarioId);
-        boolean empresaAtiva = empresas.findById(empresaId).map(e -> e.isAtiva()).orElse(false);
+        var empresa = empresas.findById(empresaId).orElse(null);
+        // Suporte da Vantia entra mesmo em conta suspensa (para resolver o problema).
+        boolean empresaAtiva = empresa != null && (empresa.isAtiva() || suporte != null);
         if (u.isEmpty() || !u.get().isAtivo() || !empresaAtiva) {
-            return negar(res, 401, "Acesso desativado. Fale com o administrador da sua empresa.");
+            return negar(res, 401, empresa != null && !empresa.isAtiva() && empresa.getBloqueioMotivo() != null
+                    ? "Conta suspensa: " + empresa.getBloqueioMotivo() + ". Fale com a Vantia Tech."
+                    : "Acesso desativado. Fale com o administrador da sua empresa.");
         }
         Usuario usuario = u.get();
-        if (usuario.isTrocarSenha() && !LIBERADO_COM_SENHA_PROVISORIA.contains(req.getRequestURI())) {
+        if (usuario.isTrocarSenha() && suporte == null && !LIBERADO_COM_SENHA_PROVISORIA.contains(req.getRequestURI())) {
             return negar(res, 403, "Troque a senha provisória para continuar.");
         }
 
@@ -127,11 +152,17 @@ public class JwtFilter extends OncePerRequestFilter {
                 equipe.add(usuario.getId());
             }
         }
+        // Em sessão de suporte, a pessoa da Vantia age como o cliente: sem a área Vantia Tech.
+        boolean plataforma = false; // a área da Vantia saiu do CRM (agora é o Console)
         UsuarioLogado logado = new UsuarioLogado(usuario.getId(), empresaId, usuario.getPapel(),
-                usuario.getNome(), usuario.getEmail(), equipe);
-        var auth = new UsernamePasswordAuthenticationToken(logado, null,
-                List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getPapel().name())));
+                usuario.getNome(), usuario.getEmail(), equipe, suporte, plataforma);
+        List<SimpleGrantedAuthority> papeis = new java.util.ArrayList<>(List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getPapel().name())));
+        // Sessão de suporte da Vantia: abre também as configurações que só a Vantia mexe.
+        if (suporte != null) papeis.add(new SimpleGrantedAuthority("ROLE_SUPORTE"));
+        var auth = new UsernamePasswordAuthenticationToken(logado, null, papeis);
         SecurityContextHolder.getContext().setAuthentication(auth);
+        // Sessão de suporte da Vantia não conta como uso do cliente.
+        if (suporte == null) uso.marcar(usuario.getId());
         return true;
     }
 

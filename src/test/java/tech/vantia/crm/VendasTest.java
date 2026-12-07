@@ -249,6 +249,20 @@ class VendasTest extends ApiTeste {
         assertThat(linha.get("conversao").asInt()).isEqualTo(67);
         assertThat(linha.get("ticketMedio").decimalValue()).isEqualByComparingTo("2000");
         assertThat(r.get("motivosPerda").get(0).get("motivo").asText()).isEqualTo("Preço");
+        // Quebras e evolução: um dia só = um ponto, com tudo do período
+        assertThat(r.get("agrupamento").asText()).isEqualTo("DIA");
+        assertThat(r.get("evolucao")).hasSize(1);
+        assertThat(r.get("evolucao").get(0).get("criadas").asLong()).isEqualTo(r.get("total").get("criadas").asLong());
+        assertThat(r.get("evolucao").get(0).get("ganhas").asLong()).isEqualTo(2);
+        assertThat(r.get("evolucao").get(0).get("valorGanho").decimalValue()).isEqualByComparingTo("4000");
+        for (String quebra : List.of("porOrigem", "porProduto", "porTipo")) {
+            long ganhas = 0;
+            for (JsonNode l : r.get(quebra)) ganhas += l.get("ganhas").asLong();
+            assertThat(ganhas).as(quebra).isEqualTo(2);
+        }
+        JsonNode ano = corpo(get("/api/relatorios/vendas?de=" + LocalDate.now().minusMonths(11).withDayOfMonth(1) + "&ate=" + hoje, a.token()));
+        assertThat(ano.get("agrupamento").asText()).isEqualTo("MES");
+        assertThat(ano.get("evolucao")).hasSize(12);
         assertThat(status(get("/api/relatorios/vendas?de=" + hoje + "&ate=2020-01-01", a.token()))).isEqualTo(400);
     }
 

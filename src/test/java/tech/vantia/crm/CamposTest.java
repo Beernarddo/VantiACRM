@@ -14,7 +14,7 @@ class CamposTest extends ApiTeste {
     private long campo(String token, String entidade, String nome, String tipo, String opcoes, boolean obrigatorio) throws Exception {
         Map<String, Object> m = new HashMap<>(Map.of("entidade", entidade, "nome", nome, "tipo", tipo, "obrigatorio", obrigatorio));
         if (opcoes != null) m.put("opcoes", opcoes);
-        return id(post("/api/campos", token, m));
+        return id(post("/api/campos", suporte(token), m));
     }
 
     @Test
@@ -25,7 +25,7 @@ class CamposTest extends ApiTeste {
         long linhas = campo(a.token(), "CLIENTE", "Nº de linhas", "NUMERO", null, false);
         long visita = campo(a.token(), "OPORTUNIDADE", "Data da visita", "DATA", null, false);
         assertThat(status(post("/api/campos", v.token(), Map.of("entidade", "LEAD", "nome", "x", "tipo", "TEXTO")))).isEqualTo(403);
-        assertThat(status(post("/api/campos", a.token(), Map.of("entidade", "LEAD", "nome", "Lista vazia", "tipo", "LISTA")))).isEqualTo(400);
+        assertThat(status(post("/api/campos", sup(a), Map.of("entidade", "LEAD", "nome", "Lista vazia", "tipo", "LISTA")))).isEqualTo(400);
         assertThat(corpo(get("/api/campos?entidade=CLIENTE", v.token()))).hasSize(2);
 
         // Obrigatório e opção inválida
@@ -47,7 +47,7 @@ class CamposTest extends ApiTeste {
         assertThat(status(post("/api/oportunidades", v.token(), Map.of("titulo", "Data ruim", "extras", Map.of(String.valueOf(visita), "amanhã"))))).isEqualTo(400);
 
         // Desativar o campo: some da lista, o valor gravado continua.
-        delete("/api/campos/" + linhas, a.token());
+        delete("/api/campos/" + linhas, sup(a));
         assertThat(corpo(get("/api/campos?entidade=CLIENTE", v.token()))).hasSize(1);
         assertThat(corpo(get("/api/organizacoes/" + cli, v.token())).get("organizacao").get("extras").has(String.valueOf(linhas))).isTrue();
     }
@@ -57,8 +57,8 @@ class CamposTest extends ApiTeste {
         Conta a = novaConta("A");
         Conta b = novaConta("B");
         long campoA = campo(a.token(), "LEAD", "Segredo da A", "TEXTO", null, false);
-        assertThat(corpo(get("/api/campos", b.token()))).isEmpty();
-        assertThat(status(put("/api/campos/" + campoA, b.token(), Map.of("entidade", "LEAD", "nome", "Hack", "tipo", "TEXTO")))).isEqualTo(404);
+        assertThat(corpo(get("/api/campos", sup(b)))).isEmpty();
+        assertThat(status(put("/api/campos/" + campoA, sup(b), Map.of("entidade", "LEAD", "nome", "Hack", "tipo", "TEXTO")))).isEqualTo(404);
         long lead = id(post("/api/leads", b.token(), Map.of("razaoSocial", "Lead B", "extras", Map.of(String.valueOf(campoA), "valor"))));
         assertThat(corpo(get("/api/leads/" + lead, b.token())).get("extras")).isEmpty();
     }

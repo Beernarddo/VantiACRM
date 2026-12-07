@@ -14,10 +14,17 @@ import tech.vantia.crm.comum.NegocioException;
 public class EmpresaService {
 
     /** Vai no /api/eu: a tela usa a personalização para montar menu e formulários. */
-    public record EmpresaDto(Long id, String nome, String documento, String segmento, Personalizacao personalizacao) {
-        static EmpresaDto de(Empresa e) {
-            return new EmpresaDto(e.getId(), e.getNome(), e.getDocumento(), e.getSegmento(), ler(e));
-        }
+    /** modulos = o que o plano (+ extras) libera; a tela esconde o resto. */
+    public record EmpresaDto(Long id, String nome, String documento, String segmento, Personalizacao personalizacao,
+                             String plano, java.util.Set<String> modulos, Integer maxUsuarios,
+                             java.time.LocalDate testeAte) { }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.vantia.crm.plano.PlanoService planos;
+
+    private EmpresaDto dto(Empresa e) {
+        var l = planos.liberado(e.getId());
+        return new EmpresaDto(e.getId(), e.getNome(), e.getDocumento(), e.getSegmento(), ler(e), l.plano(), l.modulos(), l.maxUsuarios(), l.testeAte());
     }
 
     /** Aplicar modelo: trocarFunil também substitui etapas e motivos de perda (só sem oportunidades). */
@@ -71,7 +78,8 @@ public class EmpresaService {
         if (p == null) throw new NegocioException(org.springframework.http.HttpStatus.BAD_REQUEST, "Personalização vazia.");
         Empresa e = daEmpresaLogada();
         gravar(e, p);
-        return EmpresaDto.de(e);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("CONFIGURACAO", "Personalização (menu e campos)");
+        return dto(e);
     }
 
     /** Troca o modelo de partida. Menu e campos sempre; etapas e motivos só se pedido e sem oportunidades. */
@@ -93,12 +101,13 @@ public class EmpresaService {
                             .findFirst().orElse(null), nome, true)).toList());
         }
         aplicar(e, s);
-        return EmpresaDto.de(e);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("CONFIGURACAO", "Aplicou o modelo " + s.nome() + (r.trocarFunil() ? " (com funil)" : ""));
+        return dto(e);
     }
 
     @Transactional(readOnly = true)
     public EmpresaDto minha() {
-        return EmpresaDto.de(daEmpresaLogada());
+        return dto(daEmpresaLogada());
     }
 
     public EmpresaDto atualizar(String nome, String documento) {
@@ -108,7 +117,7 @@ public class EmpresaService {
             String so = documento.replaceAll("\\D", "");
             e.setDocumento(so.isEmpty() ? null : so);
         }
-        return EmpresaDto.de(e);
+        return dto(e);
     }
 
     /** Limites de desconto na proposta sem aprovação (%). null = sem limite. */
@@ -129,6 +138,7 @@ public class EmpresaService {
         Empresa e = daEmpresaLogada();
         e.setDescontoMaxVendedor(d.vendedor());
         e.setDescontoMaxGestor(d.gestor());
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("CONFIGURACAO", "Limites de desconto: vendedor " + d.vendedor() + "%, gestor " + d.gestor() + "%");
         return descontos();
     }
 

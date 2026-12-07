@@ -444,6 +444,7 @@ public class OportunidadeService {
     public void excluir(Long id) {
         Acesso.exigirGestao();
         Oportunidade o = buscar(id);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("EXCLUSAO", "Oportunidade #" + o.getId() + " " + o.getTitulo());
         atividades.daOportunidade(id, true, java.util.List.of(-1L)).forEach(a -> a.setOportunidade(null));
         historico.deleteAll(historico.daOportunidade(id));
         itensProposta.deleteAll(itensProposta.daOportunidade(id));

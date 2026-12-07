@@ -92,6 +92,7 @@ public class ContatoService {
     public void excluir(Long id) {
         Acesso.exigirGestao();
         Contato c = buscar(id);
+        tech.vantia.crm.auditoria.AuditoriaService.anotar("EXCLUSAO", "Contato #" + c.getId() + " " + c.getNome());
         if (oportunidades.contarDoContato(id) + atividades.contarDoContato(id) + relacionamentos.contarDoContato(id) > 0) {
             throw new NegocioException(HttpStatus.CONFLICT,
                     "Este contato tem oportunidades, atividades ou relacionamento registrado. Remova os vínculos antes de excluir.");

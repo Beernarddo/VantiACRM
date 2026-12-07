@@ -49,6 +49,35 @@ public class Empresa {
     public java.math.BigDecimal getDescontoMaxGestor() { return descontoMaxGestor; }
     public void setDescontoMaxGestor(java.math.BigDecimal v) { this.descontoMaxGestor = v; }
 
+    /** Plano contratado, módulos extras avulsos e limite próprio de usuários (vazio = do plano). Só a Vantia altera. */
+    @Column(name = "plano_id")
+    private Long planoId;
+
+    @Column(name = "modulos_extras", length = 500)
+    private String modulosExtras;
+
+    @Column(name = "max_usuarios")
+    private Integer maxUsuarios;
+
+    public Long getPlanoId() { return planoId; }
+    public void setPlanoId(Long v) { this.planoId = v; }
+    public String getModulosExtras() { return modulosExtras; }
+    public void setModulosExtras(String v) { this.modulosExtras = v; }
+    public Integer getMaxUsuarios() { return maxUsuarios; }
+    public void setMaxUsuarios(Integer v) { this.maxUsuarios = v; }
+
+    @Column(name = "observacao_vantia", length = 1000)
+    private String observacaoVantia;
+
+    /** Motivo mostrado no login quando a Vantia suspende a conta (ativa = false). */
+    @Column(name = "bloqueio_motivo", length = 200)
+    private String bloqueioMotivo;
+
+    public String getObservacaoVantia() { return observacaoVantia; }
+    public void setObservacaoVantia(String v) { this.observacaoVantia = v; }
+    public String getBloqueioMotivo() { return bloqueioMotivo; }
+    public void setBloqueioMotivo(String v) { this.bloqueioMotivo = v; }
+
     protected Empresa() { }
 
     public Empresa(String nome) {

@@ -2,6 +2,7 @@
 // telefone). Antes de prospectar, confere se já existe e de quem é.
 import { api } from '../api.js';
 import { html, montar } from '../ui.js';
+import { moduloLigado } from '../perfil.js';
 import { cnpjFmt, seloSituacao, seloFarol, seloLead, botoesContato, formLead, data } from '../comum.js';
 import { crmEstado } from './crm-estado.js';
 
@@ -61,7 +62,7 @@ function desenhar(caixa, r, ctx) {
                 </table></div>
             </section>` : ''}
 
-        ${r.leads.length ? html`
+        ${r.leads.length && moduloLigado('leads') ? html`
             <section class="cartao">
                 <h2>Leads <span class="suave pequeno">${r.leads.length}</span></h2>
                 <div class="tabela-rolagem"><table>

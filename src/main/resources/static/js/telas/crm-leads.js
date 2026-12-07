@@ -1,6 +1,7 @@
 // CRM > Leads: tabela padrão de leads (mesmas colunas da tabela de leads que o Nexo puxa).
 import { api } from '../api.js';
 import { html, montar } from '../ui.js';
+import { temModulo } from '../perfil.js';
 import { notaLead, data, seloLead, cnpjFmt, formLead, formImportar, mostrarLayout, paginacao, STATUS_LEAD } from '../comum.js';
 import { cartaoFiltros, ligarFiltros, query } from './crm-filtros.js';
 
@@ -38,7 +39,7 @@ export async function tela(el, ctx) {
                 <h2>Leads <span class="suave pequeno">${r.total} registro(s)</span></h2>
                 <div class="acoes-ficha">
                     ${temNota ? html`<button class="botao secundario" type="button" data-nota aria-pressed="${porNota}">${porNota ? 'Ordenado por nota ✓' : 'Ordenar por nota'}</button>` : ''}
-                    <button class="botao secundario" type="button" data-importar>Importar planilha</button>
+                    ${temModulo('integracoes') ? html`<button class="botao secundario" type="button" data-importar>Importar planilha</button>` : ''}
                     <button class="botao" type="button" data-novo>Novo lead</button>
                 </div>
             </div>
@@ -77,7 +78,7 @@ export async function tela(el, ctx) {
     const recarregar = () => tela(el, ctx);
     el.querySelector('[data-nota]')?.addEventListener('click', () => { porNota = !porNota; f.pagina = 0; recarregar(); });
     ligarFiltros(el, f, padrao, recarregar);
-    el.querySelector('[data-importar]').addEventListener('click', async () => { if (await formImportar('leads')) recarregar(); });
+    el.querySelector('[data-importar]')?.addEventListener('click', async () => { if (await formImportar('leads')) recarregar(); });
     el.querySelector('[data-novo]').addEventListener('click', async () => { if (await formLead(ctx)) recarregar(); });
     el.querySelectorAll('[data-pagina]').forEach(b => b.addEventListener('click', () => { f.pagina = Number(b.dataset.pagina); recarregar(); }));
     el.querySelectorAll('tr[data-lead]').forEach(tr => tr.addEventListener('click', async e => {

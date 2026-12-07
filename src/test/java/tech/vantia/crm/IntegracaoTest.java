@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class IntegracaoTest extends ApiTeste {
 
     private String novaChave(String tokenAdmin) throws Exception {
-        JsonNode r = corpo(post("/api/chaves", tokenAdmin, Map.of("nome", "Meu outro CRM")));
+        JsonNode r = corpo(post("/api/chaves", suporte(tokenAdmin), Map.of("nome", "Meu outro CRM")));
         return r.get("segredo").asText();
     }
 
@@ -43,7 +43,7 @@ class IntegracaoTest extends ApiTeste {
 
         String chave = novaChave(a.token());
         assertThat(chave).startsWith("vtk_");
-        assertThat(corpo(get("/api/chaves", a.token())).toString()).doesNotContain(chave);
+        assertThat(corpo(get("/api/chaves", sup(a))).toString()).doesNotContain(chave);
 
         assertThat(corpo(comChave("GET", "/api/integracao/v1/ping", chave, null)).get("empresa").asText()).isEqualTo("Empresa A");
         assertThat(status(comChave("GET", "/api/leads", chave, null))).as("chave não abre a API das telas").isEqualTo(401);
@@ -51,8 +51,8 @@ class IntegracaoTest extends ApiTeste {
         assertThat(status(comChave("GET", "/api/integracao/v1/ping", "vtk_inventada", null))).isEqualTo(401);
         assertThat(status(get("/api/integracao/v1/ping", null))).isEqualTo(401);
 
-        long id = corpo(get("/api/chaves", a.token())).get(0).get("id").asLong();
-        delete("/api/chaves/" + id, a.token());
+        long id = corpo(get("/api/chaves", sup(a))).get(0).get("id").asLong();
+        delete("/api/chaves/" + id, sup(a));
         assertThat(status(comChave("GET", "/api/integracao/v1/ping", chave, null))).as("revogada").isEqualTo(401);
     }
 
@@ -60,9 +60,11 @@ class IntegracaoTest extends ApiTeste {
     void chaveParaDeFuncionarSeODonoDeixaDeSerAdmin() throws Exception {
         Conta a = novaConta("A");
         Membro outroAdmin = novoMembro(a.token(), "ADMIN");
-        String chave = novaChave(outroAdmin.token());
+        // A chave é criada pela Vantia (suporte), em nome do administrador mais antigo da conta.
+        String chave = novaChave(a.token());
         assertThat(status(comChave("GET", "/api/integracao/v1/ping", chave, null))).isEqualTo(200);
-        put("/api/usuarios/" + outroAdmin.id(), a.token(), Map.of("papel", "VENDEDOR"));
+        long dono = corpo(get("/api/eu", a.token())).get("usuario").get("id").asLong();
+        put("/api/usuarios/" + dono, outroAdmin.token(), Map.of("papel", "VENDEDOR"));
         assertThat(status(comChave("GET", "/api/integracao/v1/ping", chave, null))).isEqualTo(401);
     }
 

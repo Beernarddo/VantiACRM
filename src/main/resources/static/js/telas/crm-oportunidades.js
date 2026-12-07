@@ -1,6 +1,7 @@
 // CRM > Oportunidades: tabela padrão de oportunidades (mesmas colunas que o Nexo puxa).
 import { api } from '../api.js';
 import { html, montar } from '../ui.js';
+import { temModulo } from '../perfil.js';
 import { reais, reaisCurto, data, seloStatus, cnpjFmt, formOportunidade, formImportar, mostrarLayout, paginacao, campoOp } from '../comum.js';
 const vis = k => campoOp(k).visivel;
 const rot = k => campoOp(k).rotulo;
@@ -39,7 +40,7 @@ export async function tela(el, ctx) {
             <div class="tabela-topo">
                 <h2>Oportunidades <span class="suave pequeno">${r.total} registro(s)</span></h2>
                 <div class="acoes-ficha">
-                    <button class="botao secundario" type="button" data-importar>Importar planilha</button>
+                    ${temModulo('integracoes') ? html`<button class="botao secundario" type="button" data-importar>Importar planilha</button>` : ''}
                     <button class="botao" type="button" data-nova>Nova oportunidade</button>
                 </div>
             </div>
@@ -75,7 +76,7 @@ export async function tela(el, ctx) {
 
     const recarregar = () => tela(el, ctx);
     ligarFiltros(el, f, padrao, recarregar);
-    el.querySelector('[data-importar]').addEventListener('click', async () => { if (await formImportar('oportunidades')) recarregar(); });
+    el.querySelector('[data-importar]')?.addEventListener('click', async () => { if (await formImportar('oportunidades')) recarregar(); });
     el.querySelector('[data-nova]').addEventListener('click', async () => {
         const op = await formOportunidade(ctx, { etapas });
         if (op) ctx.ir('oportunidade/' + op.id);

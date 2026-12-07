@@ -43,7 +43,6 @@ export async function tela(el, ctx) {
                     <button class="botao secundario" type="button" data-excluir>Excluir</button>` : ''}
             </div>
         </div>
-        ${o.farol === 'Roxo' ? html`<div class="alerta-roxo"><strong>Não contatar.</strong> Cliente com farol ROXO: não ligue nem mande mensagem sem alinhar antes com o responsável.</div>` : ''}
 
         <div class="grade-info cartao">
             <div><span>Responsável</span><strong>${o.responsavel?.nome || '—'}</strong></div>

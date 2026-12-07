@@ -16,6 +16,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     long countByPapelAndAtivoTrue(Papel papel);
 
+    long countByAtivoTrue();
+
     @Query("select u.id from Usuario u where u.gestorId = :gestorId")
     List<Long> idsDaEquipe(@Param("gestorId") Long gestorId);
 

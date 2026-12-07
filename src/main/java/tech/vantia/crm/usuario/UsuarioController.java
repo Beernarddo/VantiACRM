@@ -27,6 +27,9 @@ public class UsuarioController {
 
     private final UsuarioService service;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.vantia.crm.auth.DoisFatoresService doisFatores;
+
     public UsuarioController(UsuarioService service) {
         this.service = service;
     }
@@ -58,6 +61,13 @@ public class UsuarioController {
     public UsuarioDto atualizar(@PathVariable Long id, @Valid @RequestBody AtualizarUsuarioReq r) {
         service.atualizar(id, r.nome(), r.papel(), r.ativo());
         return service.definirGestor(id, r.gestorId());
+    }
+
+    /** Administrador desliga a verificação em duas etapas de quem perdeu o celular. */
+    @DeleteMapping("/{id}/2fa")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    public void desligar2fa(@PathVariable Long id) {
+        doisFatores.desativarDe(id);
     }
 
     @PostMapping("/{id}/redefinir-senha")

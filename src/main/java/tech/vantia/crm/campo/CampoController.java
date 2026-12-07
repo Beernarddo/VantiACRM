@@ -25,20 +25,20 @@ public class CampoController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPORTE')")
     public CampoService.CampoDto criar(@Valid @RequestBody CampoService.CampoReq r) {
         return service.criar(r);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPORTE')")
     public CampoService.CampoDto atualizar(@PathVariable Long id, @Valid @RequestBody CampoService.CampoReq r) {
         return service.atualizar(id, r);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPORTE')")
     public void remover(@PathVariable Long id) {
         service.remover(id);
     }

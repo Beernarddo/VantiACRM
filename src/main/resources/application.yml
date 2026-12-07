@@ -37,6 +37,32 @@ vantia:
   jwt:
     secret: ${VANTIA_JWT_SECRET}
     expiracao-horas: ${VANTIA_JWT_HORAS:12}
+  # Cifra os segredos guardados no banco (tokens de WhatsApp, lojas, SMTP, 2FA).
+  cofre:
+    chave: ${VANTIA_COFRE_CHAVE}
+  # Endereço público do sistema (links de "esqueci minha senha", webhooks das lojas e do WhatsApp).
+  url-publica: ${VANTIA_URL_PUBLICA:http://localhost:8090}
+  # E-mails da equipe Vantia que veem a área "Vantia Tech" (separados por vírgula).
+  plataforma:
+    admins: ${VANTIA_PLATAFORMA_ADMINS:}
+  # Remetente dos e-mails do sistema. Sem VANTIA_SMTP_HOST, os e-mails ficam só no log (modo simulado).
+  email:
+    remetente: ${VANTIA_EMAIL_REMETENTE:nao-responda@vantia.tech}
+    smtp-host: ${VANTIA_SMTP_HOST:}
+    smtp-porta: ${VANTIA_SMTP_PORT:587}
+    smtp-usuario: ${VANTIA_SMTP_USER:}
+    smtp-senha: ${VANTIA_SMTP_PASS:}
+  whatsapp:
+    api-url: ${VANTIA_WHATSAPP_API:https://graph.facebook.com/v21.0}
+  nuvemshop:
+    api-url: ${VANTIA_NUVEMSHOP_API:https://api.nuvemshop.com.br/v1}
+  push:
+    contato: ${VANTIA_PUSH_CONTATO:mailto:suporte@vantia.tech}
+  # Teste grátis: quem se cadastra pelo site ganha estes dias; de hora em hora o sistema avisa (3 dias antes)
+  # e suspende quem passou da data.
+  teste:
+    dias-cadastro: ${VANTIA_TESTE_DIAS:14}
+    cron: "0 5 * * * *"
 
 ---
 # Local: H2 em arquivo, no modo PostgreSQL (mesmo SQL das migrações de produção).
@@ -52,6 +78,8 @@ spring:
 vantia:
   jwt:
     secret: ${VANTIA_JWT_SECRET:dev-apenas-local-troque-em-producao-0123456789abcdef}
+  cofre:
+    chave: ${VANTIA_COFRE_CHAVE:dev-apenas-local-cofre-troque-em-producao}
 
 ---
 # Produção: PostgreSQL. Todas as credenciais vêm de variáveis de ambiente.

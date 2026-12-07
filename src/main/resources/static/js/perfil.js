@@ -1,15 +1,23 @@
-// Personalização da empresa (Configurações › Personalização): módulos desligados, rótulo e
-// visibilidade dos campos da oportunidade e opções do "Tipo". O app.js chama definirPerfil()
-// sempre que lê o /api/eu; as telas e formulários só consultam.
+// O que esta empresa vê: módulos do plano (liberados pela Vantia no Console) e a personalização
+// (menu e campos da oportunidade). O app.js chama definirPerfil() sempre que lê o /api/eu.
 const ORIGINAIS = { produto: 'Produto', tipo: 'Tipo', mensalidade: 'Mensalidade', instalacao: 'Instalação', valor: 'Valor total' };
 const TIPOS_PADRAO = ['Nova venda', 'Upgrade', 'Renovação', 'Downgrade', 'Migração', 'Outro'];
+// Item do menu/tela que depende de um módulo do plano.
+const DO_PLANO = { leads: 'leads', portfolio: 'propostas' };
 
 let atual = null;
+let modulos = null;
 
-export function definirPerfil(p) { atual = p || null; }
+export function definirPerfil(personalizacao, modulosDoPlano) {
+    atual = personalizacao || null;
+    modulos = modulosDoPlano ? new Set(modulosDoPlano) : null;
+}
 
-/** Módulo do menu ligado? (relacionamento, agenda, portfolio, leads) */
-export const moduloLigado = k => !(atual?.modulosDesligados || []).includes(k);
+/** O plano inclui o módulo? (leads, whatsapp, lojas, previsao, automacoes, propostas, metas, integracoes) */
+export const temModulo = k => !modulos || modulos.has(k);
+
+/** Item ligado: o plano inclui e a personalização não desligou (relacionamento, conversas, agenda, portfolio, leads). */
+export const moduloLigado = k => !(atual?.modulosDesligados || []).includes(k) && (!DO_PLANO[k] || temModulo(DO_PLANO[k]));
 
 /** { visivel, rotulo } de um campo fixo da oportunidade. */
 export function campoOp(k) {

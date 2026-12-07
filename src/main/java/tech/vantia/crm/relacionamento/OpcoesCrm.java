@@ -13,7 +13,7 @@ public final class OpcoesCrm {
             "1-Oferta de Ampliação (Up-selling)", "2-Oferta de Mix de Produtos (Cross-selling)", "3-Renegociação",
             "4-Renovação", "5-Sem novas demandas nos próximos 6 meses", "6-Relacionamento/Rotina",
             "7-Concorrência", "8-Estrutura do cliente");
-    public static final List<String> FAROIS = List.of("Verde", "Amarelo", "Vermelho", "Roxo");
+    public static final List<String> FAROIS = List.of("Verde", "Amarelo", "Vermelho");
     /** Periodicidade de contato -> dias. Passou disso sem contato = fora da periodicidade. */
     public static final Map<String, Integer> PERIODICIDADES = new java.util.LinkedHashMap<>();
     static {

@@ -10,7 +10,7 @@ import java.util.List;
 /** Chaves de API da empresa. Só o administrador gerencia. */
 @RestController
 @RequestMapping("/api/chaves")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasRole('SUPORTE')")
 public class ChaveApiController {
 
     private final ChaveApiService service;

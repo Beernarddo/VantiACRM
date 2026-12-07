@@ -2,16 +2,27 @@
 
 const CHAVE = 'vantia.token';
 
+// Sessão de suporte da Vantia (aberta pelo Console) fica só na aba dela (sessionStorage) e tem prioridade.
+const CHAVE_SUPORTE = 'vantia.token.suporte';
+
 export const sessao = {
     token() {
-        try { return localStorage.getItem(CHAVE); } catch { return null; }
+        try { return sessionStorage.getItem(CHAVE_SUPORTE) || localStorage.getItem(CHAVE); } catch { return null; }
     },
     salvar(token) {
-        try { localStorage.setItem(CHAVE, token); } catch { /* modo privado: vale só nesta aba */ }
+        try { sessionStorage.removeItem(CHAVE_SUPORTE); localStorage.setItem(CHAVE, token); } catch { /* modo privado: vale só nesta aba */ }
+        tokenMemoria = token;
+    },
+    suporte(token) {
+        try { sessionStorage.setItem(CHAVE_SUPORTE, token); } catch { }
         tokenMemoria = token;
     },
     sair() {
-        try { localStorage.removeItem(CHAVE); } catch { }
+        try {
+            // Saindo do suporte, o login normal desta máquina (se houver) continua intacto.
+            if (sessionStorage.getItem(CHAVE_SUPORTE)) sessionStorage.removeItem(CHAVE_SUPORTE);
+            else localStorage.removeItem(CHAVE);
+        } catch { }
         tokenMemoria = null;
     },
 };

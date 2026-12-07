@@ -20,10 +20,12 @@ public class UsuarioService {
 
     private final UsuarioRepository repo;
     private final PasswordEncoder encoder;
+    private final tech.vantia.crm.auditoria.AuditoriaService auditoria;
 
-    public UsuarioService(UsuarioRepository repo, PasswordEncoder encoder) {
+    public UsuarioService(UsuarioRepository repo, PasswordEncoder encoder, tech.vantia.crm.auditoria.AuditoriaService auditoria) {
         this.repo = repo;
         this.encoder = encoder;
+        this.auditoria = auditoria;
     }
 
     @Transactional(readOnly = true)
@@ -31,7 +33,20 @@ public class UsuarioService {
         return repo.findAllByOrderByNomeAsc().stream().map(UsuarioDto::de).toList();
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private tech.vantia.crm.plano.PlanoService planos;
+
+    /** Limite de usuários ativos do plano da empresa (Console Vantia). */
+    private void exigirVaga() {
+        Integer max = planos.liberado(UsuarioLogado.atual().empresaId()).maxUsuarios();
+        if (max != null && repo.countByAtivoTrue() >= max) {
+            throw new NegocioException(HttpStatus.CONFLICT, "O plano da sua empresa permite até " + max
+                    + " usuários ativos. Desative alguém ou fale com a Vantia Tech para aumentar.");
+        }
+    }
+
     public ComSenhaProvisoria criar(String nome, String email, Papel papel) {
+        exigirVaga();
         String senha = SenhaPolitica.provisoria();
         Usuario u = new Usuario(nome.trim(), email, encoder.encode(senha), papel);
         u.setTrocarSenha(true);
@@ -41,6 +56,7 @@ public class UsuarioService {
             // O e-mail é único no sistema todo, inclusive em outras empresas.
             throw new NegocioException(HttpStatus.CONFLICT, "Este e-mail já está em uso.");
         }
+        auditoria.registrar("USUARIO_CRIADO", u.getNome() + " (" + u.getEmail() + ", " + papel + ")");
         return new ComSenhaProvisoria(UsuarioDto.de(u), senha);
     }
 
@@ -71,9 +87,15 @@ public class UsuarioService {
             throw new NegocioException(HttpStatus.BAD_REQUEST,
                     "A empresa precisa de pelo menos um administrador ativo.");
         }
+        List<String> mudou = new java.util.ArrayList<>();
+        if (papel != null && papel != u.getPapel()) mudou.add("papel " + u.getPapel() + " → " + papel);
+        if (ativo != null && ativo != u.isAtivo()) mudou.add(ativo ? "reativado" : "desativado");
+        if (nome != null && !nome.isBlank() && !nome.trim().equals(u.getNome())) mudou.add("nome");
+        if (Boolean.TRUE.equals(ativo) && !u.isAtivo()) exigirVaga();
         if (nome != null && !nome.isBlank()) u.setNome(nome.trim());
         if (papel != null) u.setPapel(papel);
         if (ativo != null) u.setAtivo(ativo);
+        if (!mudou.isEmpty()) auditoria.registrar("USUARIO_ALTERADO", u.getNome() + ": " + String.join(", ", mudou));
         return UsuarioDto.de(u);
     }
 
@@ -82,6 +104,7 @@ public class UsuarioService {
         String senha = SenhaPolitica.provisoria();
         u.setSenhaHash(encoder.encode(senha));
         u.setTrocarSenha(true);
+        auditoria.registrar("USUARIO_SENHA", "Para " + u.getNome());
         return senha;
     }
 
@@ -102,6 +125,7 @@ public class UsuarioService {
         }
         u.setSenhaHash(encoder.encode(nova));
         u.setTrocarSenha(false);
+        auditoria.registrar("SENHA_TROCADA", null);
     }
 
     @Transactional(readOnly = true)

@@ -18,6 +18,7 @@ public record Personalizacao(Set<String> modulosDesligados, Map<String, Campo> c
     public static final List<String> TIPOS_PADRAO = List.of("Nova venda", "Upgrade", "Renovação", "Downgrade", "Migração", "Outro");
     static {
         MODULOS.put("relacionamento", "Relacionamento (carteira e contatos)");
+        MODULOS.put("conversas", "Conversas (WhatsApp e e-mail)");
         MODULOS.put("agenda", "Agenda");
         MODULOS.put("portfolio", "Portfólio de produtos");
         MODULOS.put("leads", "Leads (prospecção)");

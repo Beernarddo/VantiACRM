@@ -40,8 +40,9 @@ public class EmpresaController {
         return service.personalizacao();
     }
 
+    /** Personalização e modelo do negócio: só a Vantia (sessão de suporte, pelo Console). */
     @PutMapping("/personalizacao")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPORTE')")
     public EmpresaService.EmpresaDto salvarPersonalizacao(@RequestBody Personalizacao p) {
         return service.salvarPersonalizacao(p);
     }
@@ -54,7 +55,7 @@ public class EmpresaController {
     }
 
     @PostMapping("/segmento")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('SUPORTE')")
     public EmpresaService.EmpresaDto aplicarSegmento(@RequestBody EmpresaService.AplicarReq r) {
         return service.aplicarSegmento(r);
     }

@@ -16,7 +16,7 @@ public class OrganizacaoController {
         this.service = service;
     }
 
-    /** farol: Verde, Amarelo, Vermelho, Roxo ou SEM. situacao: PROSPECT, CLIENTE, INATIVO. */
+    /** farol: Verde, Amarelo, Vermelho ou SEM. situacao: PROSPECT, CLIENTE, INATIVO. */
     @GetMapping
     public Pagina<OrganizacaoService.OrganizacaoDto> pesquisar(@RequestParam(required = false) String q,
                                                               @RequestParam(required = false) Long responsavelId,

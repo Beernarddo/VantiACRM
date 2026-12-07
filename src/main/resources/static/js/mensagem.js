@@ -27,7 +27,10 @@ export function preencher(texto, v) {
  * Devolve true quando a mensagem foi aberta e registrada.
  */
 export async function enviarMensagem(ctx, { canal, destino, contato, org }) {
-    const lista = (await modelos().catch(() => [])).filter(m => m.canal === canal);
+    const [todos, estado] = await Promise.all([modelos().catch(() => []), api.get('/api/mensagens/estado').catch(() => ({}))]);
+    const lista = todos.filter(m => m.canal === canal);
+    // Canal ligado em Configurações: a mensagem sai pelo Vantia e fica em Conversas. Senão, abre o app do aparelho.
+    const peloVantia = canal === 'WHATSAPP' ? !!estado.whatsapp : !!estado.email;
     const vars = { nome: contato?.nome, empresa: org?.nome, vendedor: ctx.eu.usuario.nome, minhaEmpresa: ctx.eu.empresa.nome };
     const whats = canal === 'WHATSAPP';
     return new Promise(resolve => {
@@ -46,7 +49,7 @@ export async function enviarMensagem(ctx, { canal, destino, contato, org }) {
                     <span>Registrar no relacionamento do cliente</span></label>
                 <div class="botoes">
                     <button class="botao secundario" type="button" data-fechar>Cancelar</button>
-                    <button class="botao" type="submit">${whats ? 'Abrir no WhatsApp' : 'Abrir no e-mail'}</button>
+                    <button class="botao" type="submit">${peloVantia ? 'Enviar' : whats ? 'Abrir no WhatsApp' : 'Abrir no e-mail'}</button>
                 </div>
             </form>`);
         const form = el.querySelector('form');
@@ -59,6 +62,21 @@ export async function enviarMensagem(ctx, { canal, destino, contato, org }) {
         aoEnviar(form, async d => {
             const texto = (d.texto || '').trim();
             if (!texto) throw new Error('Escreva a mensagem ou escolha um modelo.');
+            if (peloVantia) {
+                const m = await api.post('/api/mensagens', {
+                    canal, para: destino, contatoId: contato?.id || null, organizacaoId: org?.id || null, assunto: d.assunto, texto,
+                });
+                if (m.status === 'FALHOU') throw new Error(m.erro || 'A mensagem não foi enviada.');
+                if (d.registrar === 'true' && org) {
+                    await api.post(`/api/organizacoes/${org.id}/relacionamentos`, {
+                        tipo: whats ? 'WhatsApp' : 'E-mail', contatoId: contato?.id || null,
+                        descricao: ((whats ? '' : (d.assunto ? 'Assunto: ' + d.assunto + '\n' : '')) + texto).slice(0, 2000),
+                    });
+                }
+                fechar();
+                aviso(m.status === 'SIMULADA' ? 'Mensagem registrada (o servidor de e-mail ainda não está configurado).' : 'Mensagem enviada. A conversa fica em Conversas.');
+                return resolve(true);
+            }
             // Abre já (antes do await) para o navegador não bloquear a nova aba.
             const url = whats ? linkWhats(destino) + '?text=' + encodeURIComponent(texto)
                 : `mailto:${destino}?subject=${encodeURIComponent(d.assunto || '')}&body=${encodeURIComponent(texto)}`;
