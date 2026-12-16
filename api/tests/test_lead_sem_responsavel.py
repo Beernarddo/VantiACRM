@@ -47,10 +47,11 @@ def test_fila_so_a_gestao_ve(conta):
     assert gestor.get(f"/api/leads/{fila}").status_code == 200
     assert gestor.get("/api/leads/resumo").json()["semResponsavel"] == 1
 
-    # A busca do CRM mostra que o lead existe, sem dono, e só a gestão abre.
-    achado = v1.get("/api/crm/busca?q=Na fila").json()["leads"][0]
-    assert achado["responsavel"] is None and achado["podeAbrir"] is False
-    assert conta.get("/api/crm/busca?q=Na fila").json()["leads"][0]["podeAbrir"] is True
+    # Regra nova (auditoria N-12): a fila é da gestão; o vendedor não a enxerga nem pela busca do CRM.
+    assert v1.get("/api/crm/busca?q=Na fila").json()["leads"] == []
+    achado = conta.get("/api/crm/busca?q=Na fila").json()["leads"][0]
+    assert achado["responsavel"] is None and achado["podeAbrir"] is True
+    assert gestor.get("/api/crm/busca?q=Na fila").json()["leads"][0]["podeAbrir"] is True
 
 
 def test_filtro_resumo_e_edicao(conta):

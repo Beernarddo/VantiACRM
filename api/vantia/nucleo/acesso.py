@@ -7,6 +7,8 @@ Organizações e contatos são a base comum da empresa e todos veem.
 """
 from __future__ import annotations
 
+import ipaddress
+import os
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -78,7 +80,102 @@ def operador_ou_none() -> OperadorLogado | None:
 
 
 def ip_atual() -> str | None:
+    """IP de quem fez a requisição, já pela regra de proxy confiável (ver `ip_do_cliente`)."""
     return _ip.get()
+
+
+# ---------------------------------------------------------------- de que IP veio a requisição
+#
+# A REGRA FICA SÓ AQUI. O cabeçalho X-Forwarded-For é escrito por quem chama: só vale quando a conexão
+# chega de um proxy NOSSO, e dele só vale o que o NOSSO proxy acrescentou (o fim da lista).
+#
+# - VANTIA_PROXIES_CONFIAVEIS: redes (CIDR, separadas por vírgula) de onde aceitamos o cabeçalho.
+#   Padrão: a própria máquina e as redes privadas, que é onde ficam a rede do Docker e o nginx do
+#   serviço "web". Conexão vinda de fora dessas redes: o cabeçalho é ignorado e vale o IP da conexão.
+# - VANTIA_PROXY_SALTOS: quantos proxies nossos ficam na frente da API (padrão 1 = só o nginx do
+#   "web", que acrescenta o IP de quem conectou nele). Com um proxy de HTTPS na frente do nginx, que
+#   também acrescente o IP, use 2. Vale o item nessa posição contando do fim; o resto da lista é
+#   texto do cliente e nunca é usado.
+#
+# Para isto valer, o uvicorn NÃO pode reescrever o IP da conexão a partir do cabeçalho
+# (suba com --no-proxy-headers; ver api/Dockerfile).
+
+_PROXIES_PADRAO = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+_redes_cache: tuple[str, tuple] | None = None
+
+
+def _redes_confiaveis() -> tuple:
+    global _redes_cache
+    bruto = os.environ.get("VANTIA_PROXIES_CONFIAVEIS", "").strip() or _PROXIES_PADRAO
+    if _redes_cache is None or _redes_cache[0] != bruto:
+        redes = []
+        for parte in bruto.split(","):
+            try:
+                redes.append(ipaddress.ip_network(parte.strip(), strict=False))
+            except ValueError:
+                continue  # item mal escrito não vira "confio em todo mundo"
+        _redes_cache = (bruto, tuple(redes))
+    return _redes_cache[1]
+
+
+def _saltos() -> int:
+    try:
+        return max(1, min(int(os.environ.get("VANTIA_PROXY_SALTOS", "1")), 5))
+    except ValueError:
+        return 1
+
+
+def _ip_valido(texto: str | None) -> str | None:
+    """O IP em forma canônica, ou None se o texto não for um IP (com ou sem porta/colchetes)."""
+    if not texto:
+        return None
+    t = texto.strip()
+    if t.startswith("["):  # [2001:db8::1]:1234
+        t = t[1:].split("]")[0]
+    elif t.count(":") == 1:  # 1.2.3.4:1234
+        t = t.split(":")[0]
+    try:
+        ip = ipaddress.ip_address(t)
+    except ValueError:
+        return None
+    mapeado = getattr(ip, "ipv4_mapped", None)
+    return str(mapeado or ip)
+
+
+def ip_do_cliente(conexao: str | None, x_forwarded_for: str | None) -> str | None:
+    """`conexao` = IP de quem abriu a conexão com a API; `x_forwarded_for` = o cabeçalho cru."""
+    ip = _ip_valido(conexao)
+    if ip is None:
+        # Sem IP de conexão conhecido (teste, soquete local): não há proxy em que confiar.
+        return conexao[:60] if conexao else None
+    if not x_forwarded_for or not any(ipaddress.ip_address(ip) in r for r in _redes_confiaveis()):
+        return ip
+    itens = [i.strip() for i in x_forwarded_for.split(",") if i.strip()]
+    n = _saltos()
+    if len(itens) < n:
+        return ip  # o proxy esperado não escreveu o item dele: não dá para confiar no resto
+    return _ip_valido(itens[-n]) or ip
+
+
+def ip_publico(ip: str | None) -> bool:
+    """IP da internet (não é rede interna nem a própria máquina)? Os limites por IP só valem para
+    estes: atrás de um proxy mal configurado todo mundo aparece com o mesmo IP interno, e um limite
+    por IP trancaria todos de uma vez."""
+    try:
+        return ip is not None and ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
+
+
+def grupo_do_ip(ip: str | None) -> str | None:
+    """Chave para contar por IP: o IPv4 inteiro; no IPv6, a rede /64 (uma casa tem a /64 inteira)."""
+    try:
+        a = ipaddress.ip_address(ip or "")
+    except ValueError:
+        return None
+    if a.version == 6:
+        return str(ipaddress.ip_network(f"{a}/64", strict=False).network_address) + "/64"
+    return str(a)
 
 
 @dataclass(frozen=True)

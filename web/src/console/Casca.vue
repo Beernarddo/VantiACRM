@@ -1,5 +1,5 @@
 <!-- Casca do Console logado: menu (gaveta no celular), barra do topo e a tela do endereço atual (#/painel,
-     #/contas, #/contas/12, #/planos, #/equipe, #/conta). Endereço desconhecido abre o painel. -->
+     #/contas, #/contas/12, #/planos, #/equipe, #/auditoria, #/conta). Endereço desconhecido abre o painel. -->
 <script setup>
 import { computed, onErrorCaptured, onMounted, onUnmounted, ref, watch } from 'vue';
 import { estado, TELAS } from './estado.js';
@@ -8,12 +8,13 @@ import Contas from './telas/Contas.vue';
 import Conta from './telas/Conta.vue';
 import Planos from './telas/Planos.vue';
 import Equipe from './telas/Equipe.vue';
+import Auditoria from './telas/Auditoria.vue';
 import MinhaConta from './telas/MinhaConta.vue';
 
 const props = defineProps({ endereco: { type: String, default: '' } });
 defineEmits(['sair']);
 
-const COMPONENTES = { painel: Painel, contas: Contas, planos: Planos, equipe: Equipe, conta: MinhaConta };
+const COMPONENTES = { painel: Painel, contas: Contas, planos: Planos, equipe: Equipe, auditoria: Auditoria, conta: MinhaConta };
 
 const partes = computed(() => props.endereco.replace(/^#\/?/, '').split('/'));
 const rota = computed(() => (TELAS[partes.value[0]] ? partes.value[0] : 'painel'));

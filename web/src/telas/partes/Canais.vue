@@ -78,6 +78,9 @@ async function copiar(texto) {
                         que aparecem abaixo e assine o campo <strong>messages</strong>.</li>
                 </ol>
             </details>
+            <p v-if="w.configurado && wd.faltaAppSecret" class="pequeno aviso-exige" role="alert">Falta a <strong>chave secreta do app (App Secret)</strong>.
+                Sem ela o Vantia não consegue conferir que as mensagens vieram mesmo da Meta e <strong>recusa as mensagens recebidas</strong>.
+                Preencha o campo abaixo e salve.</p>
             <Formulario :acao="salvarWhats" v-slot="{ enviando }">
                 <div class="grade-2 compacta">
                     <div class="campo"><label for="cw-id">Phone number ID</label><input id="cw-id" v-model="fw.phoneNumberId" name="phoneNumberId" inputmode="numeric" required></div>
@@ -86,8 +89,9 @@ async function copiar(texto) {
                 <div class="campo"><label for="cw-tok">Token de acesso permanente</label>
                     <input id="cw-tok" v-model="fw.token" name="token" type="password" autocomplete="off" :placeholder="wd.tokenFinal ? 'guardado ' + wd.tokenFinal + ' (deixe vazio para manter)' : ''"></div>
                 <div class="campo"><label for="cw-sec">Chave secreta do app (App Secret)</label>
-                    <input id="cw-sec" v-model="fw.appSecret" name="appSecret" type="password" autocomplete="off" :placeholder="wd.appSecretFinal ? 'guardada ' + wd.appSecretFinal + ' (deixe vazio para manter)' : ''">
-                    <div class="dica">Usada para conferir que o aviso veio mesmo da Meta.</div></div>
+                    <input id="cw-sec" v-model="fw.appSecret" name="appSecret" type="password" autocomplete="off" :required="!wd.appSecretFinal"
+                        :placeholder="wd.appSecretFinal ? 'guardada ' + wd.appSecretFinal + ' (deixe vazio para manter)' : ''">
+                    <div class="dica">Obrigatória: é ela que confere que cada mensagem recebida veio mesmo da Meta.</div></div>
                 <div class="botoes" style="justify-content:flex-start">
                     <button class="botao" type="submit" :disabled="enviando">Salvar WhatsApp</button>
                     <button v-if="w.configurado" class="botao secundario" type="button" :disabled="testando === 'WHATSAPP'" @click="testar('WHATSAPP')">Testar conexão</button>
@@ -117,7 +121,8 @@ async function copiar(texto) {
                 <div :hidden="fe.modo !== 'PROPRIO'">
                     <div class="grade-2 compacta">
                         <div class="campo"><label for="ce-host">Servidor SMTP</label><input id="ce-host" v-model="fe.host" name="host" placeholder="smtp.gmail.com"></div>
-                        <div class="campo"><label for="ce-porta">Porta</label><input id="ce-porta" v-model="fe.porta" name="porta" inputmode="numeric"></div>
+                        <div class="campo"><label for="ce-porta">Porta</label><input id="ce-porta" v-model="fe.porta" name="porta" inputmode="numeric">
+                            <div class="dica">587, 465, 25 ou 2525.</div></div>
                     </div>
                     <div class="grade-2 compacta">
                         <div class="campo"><label for="ce-user">Usuário</label><input id="ce-user" v-model="fe.usuario" name="usuario" autocomplete="off"></div>

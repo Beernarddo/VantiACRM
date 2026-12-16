@@ -9,6 +9,8 @@ import { aviso, limparAvisos } from './util/aviso.js';
 import { conectar, desconectar } from './tempo-real.js';
 import Casca from './Casca.vue';
 import AvisoInstalar from './componentes/AvisoInstalar.vue';
+import { recarregarSeVersaoNova } from './util/versao-nova.js';
+roteador.onError(e => { recarregarSeVersaoNova(e); });   // tela de rota que não carrega pelo mesmo motivo
 
 const sessao = useSessao();
 const rota = useRoute();
@@ -47,6 +49,19 @@ provide('app', {
 
 watch(() => !!sessao.eu, logado => { if (logado) conectar(); else desconectar(); }, { immediate: true });
 watch(() => rota.fullPath, () => { erroTela.value = null; });
+
+// O plano e os módulos podem mudar por fora (a Vantia troca no Console): ao voltar para esta aba,
+// relê a conta e, se o que está liberado mudou, o menu acompanha e a tela abre de novo.
+let conferidoEm = 0;
+async function conferirConta() {
+    if (document.visibilityState !== 'visible' || !sessao.eu || Date.now() - conferidoEm < 5000) return;
+    conferidoEm = Date.now();
+    const antes = JSON.stringify([sessao.eu.empresa?.plano, sessao.eu.empresa?.modulos, sessao.eu.usuario?.papel]);
+    try { await sessao.carregar(); } catch { return; }   // sessão caída: o aviso de sessão cuida
+    if (sessao.eu && JSON.stringify([sessao.eu.empresa?.plano, sessao.eu.empresa?.modulos, sessao.eu.usuario?.papel]) !== antes) vez.value++;
+}
+document.addEventListener('visibilitychange', conferirConta);
+window.addEventListener('focus', conferirConta);
 // Clicar no item do menu da tela em que já se está abre a tela de novo.
 // (o roteador recusa ir para o endereço em que já está: é essa recusa que avisa que é para abrir de novo)
 roteador.afterEach((para, de, falha) => {
@@ -55,6 +70,7 @@ roteador.afterEach((para, de, falha) => {
 
 // Erro ao abrir uma tela (ex.: a API recusou): mostra a mensagem no lugar da tela, sem derrubar o app.
 onErrorCaptured(e => {
+    if (recarregarSeVersaoNova(e)) return false;   // saiu versão nova com o app aberto: recarrega em vez de mostrar o erro
     console.error(e);
     erroTela.value = e?.message || 'Não foi possível abrir esta tela.';
     return false;

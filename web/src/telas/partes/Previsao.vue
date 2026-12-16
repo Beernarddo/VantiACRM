@@ -9,14 +9,15 @@
 <script>
 const mesAtual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 // Sobrevive entre visitas (no antigo, `const estado` no topo do módulo).
-const estado = { mes: mesAtual(), resp: null };
+// vencidas: inclui as abertas com previsão em meses anteriores (padrão: só o mês). cat: filtro da lista por categoria.
+const estado = { mes: mesAtual(), resp: null, vencidas: false, cat: '' };
 </script>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api } from '@/api.js';
 import { aviso } from '@/util/aviso.js';
-import { abrirModal } from '@/util/modais.js';
+import { abrirModal, confirmar } from '@/util/modais.js';
 import { reais, data } from '@/util/formato.js';
 import FiltroResponsavel from '@/componentes/FiltroResponsavel.vue';
 import FormAjustePrevisao from './FormAjustePrevisao.vue';
@@ -29,7 +30,7 @@ const somar = (m, n) => { const [a, x] = m.split('-').map(Number); const d = new
 const pct = v => (v == null ? '—' : v + '%');
 
 const resp = ref(estado.resp);
-const buscar = () => api.get(`/api/previsao?mes=${estado.mes}${estado.resp ? '&responsavelId=' + estado.resp : ''}`);
+const buscar = () => api.get(`/api/previsao?mes=${estado.mes}${estado.resp ? '&responsavelId=' + estado.resp : ''}${estado.vencidas ? '&vencidas=true' : ''}`);
 const p = ref(await buscar());
 /** Muda a cada releitura: os <select> de categoria são refeitos e voltam a mostrar o que o servidor tem. */
 const vez = ref(0);
@@ -41,11 +42,27 @@ const t = computed(() => p.value.total);
 const esteMes = computed(() => p.value.mes === mesAtual());
 
 function filtrar(v) { estado.resp = v; recarregar(); }
+const vencidas = ref(estado.vencidas);
+const cat = ref(estado.cat);
+function verVencidas(v) { estado.vencidas = vencidas.value = v; recarregar(); }
+watch(cat, v => { estado.cat = v; });
+const lista = computed(() => cat.value ? p.value.oportunidades.filter(o => o.categoria === cat.value) : p.value.oportunidades);
 function mudarMes(n) {
     estado.mes = n === 0 ? mesAtual() : somar(estado.mes, n);
     recarregar();
 }
 async function mudarCategoria(o, ev) {
+    // "Realizada" = venda fechada: marca a oportunidade como GANHA. Ela sai da previsão (lista e compromisso)
+    // e passa a contar em "Já ganho" e nas Metas do mês.
+    if (ev.target.value === 'REALIZADA') {
+        const ok = await confirmar('Venda realizada?', `"${o.titulo}" será marcada como ganha (${reais(o.valor)}): sai da previsão e passa a contar em "Já ganho" e nas Metas deste mês.`, 'Marcar como ganha');
+        if (ok) {
+            try { await api.post(`/api/oportunidades/${o.id}/ganhar`); aviso('Venda realizada: agora conta nas metas.'); }
+            catch (e) { aviso(e.message, 'erro'); }
+        }
+        recarregar();
+        return;
+    }
     try { await api.put(`/api/oportunidades/${o.id}/categoria`, { categoria: ev.target.value }); aviso('Categoria atualizada.'); }
     catch (e) { aviso(e.message, 'erro'); }
     recarregar();
@@ -98,21 +115,35 @@ async function ajustar(l) {
                     <td class="num">{{ reais(t.previsaoFinal) }}</td><td class="num">{{ pct(t.pctMeta) }}</td><td v-if="p.podeAjustar"></td></tr>
             </tbody>
         </table></div>
-        <p class="suave pequeno" style="margin:8px 12px">Previsão = ganho no mês + compromisso. Contam as oportunidades abertas com previsão de fechamento no mês{{ esteMes ? ' (e as vencidas, que ainda são esperadas agora)' : '' }}.
+        <p class="suave pequeno" style="margin:8px 12px">Previsão = ganho no mês + compromisso. Contam as oportunidades abertas com previsão de fechamento no mês{{ esteMes && vencidas ? ' e as vencidas de meses anteriores' : '' }}.
+            <template v-if="esteMes && p.vencidas && !vencidas"><strong>{{ p.vencidas }}</strong> aberta(s) com previsão vencida em meses anteriores ficaram de fora (veja em "Vencidas" abaixo).</template>
             <template v-if="p.semPrevisao"><strong>{{ p.semPrevisao }}</strong> oportunidade(s) aberta(s) estão sem data de previsão e não entram.</template></p>
     </section>
     <section class="cartao">
-        <h2>Oportunidades do mês</h2>
-        <div v-if="p.oportunidades.length" class="tabela-rolagem"><table>
+        <div class="cabecalho" style="margin-bottom:8px">
+            <h2 style="margin:0">Oportunidades {{ vencidas && esteMes ? 'do mês e vencidas' : 'de ' + nomeMes(p.mes) }} <span class="suave pequeno">{{ lista.length }}</span></h2>
+            <div class="barra-filtros" style="margin:0">
+                <div v-if="esteMes" class="chips" role="group" aria-label="Período da lista">
+                    <button type="button" class="chip" :class="{ ativo: !vencidas }" :aria-pressed="!vencidas" @click="verVencidas(false)">Só este mês</button>
+                    <button type="button" class="chip" :class="{ ativo: vencidas }" :aria-pressed="vencidas" @click="verVencidas(true)">Incluir vencidas <span class="contagem">{{ p.vencidas }}</span></button>
+                </div>
+                <label class="filtro-inline"><span class="suave pequeno">Categoria</span>
+                    <select v-model="cat" data-f-cat><option value="">Todas</option>
+                        <option v-for="(n, k) in CATEGORIAS" :key="k" :value="k">{{ n }}</option></select></label>
+            </div>
+        </div>
+        <p v-if="!esteMes" class="suave pequeno" style="margin-top:0">Use ‹ › no topo para ver outros meses.</p>
+        <div v-if="lista.length" class="tabela-rolagem"><table>
             <thead><tr><th>Oportunidade</th><th class="opcional">Responsável</th><th>Previsão</th><th class="num">Valor</th><th>Categoria</th></tr></thead>
-            <tbody><tr v-for="o in p.oportunidades" :key="o.id + ':' + vez">
+            <tbody><tr v-for="o in lista" :key="o.id + ':' + vez">
                 <td><a :href="'#/oportunidade/' + o.id">{{ o.titulo }}</a><div class="suave pequeno">{{ o.organizacao ? o.organizacao.nome + ' · ' : '' }}{{ o.etapa.nome }}</div></td>
                 <td class="opcional">{{ o.responsavel.nome }}</td>
                 <td :class="{ atrasada: o.previsaoVencida }">{{ data(o.previsaoFechamento) }}</td>
                 <td class="num">{{ reais(o.valor) }}</td>
                 <td><select :data-cat="o.id" :aria-label="'Categoria de ' + o.titulo" :class="'cat-' + o.categoria" @change="mudarCategoria(o, $event)">
-                    <option v-for="(n, k) in CATEGORIAS" :key="k" :value="k" :selected="k === o.categoria">{{ n }}</option></select></td>
+                    <option v-for="(n, k) in CATEGORIAS" :key="k" :value="k" :selected="k === o.categoria">{{ n }}</option>
+                    <option value="REALIZADA">✔ Realizada (venda ganha)</option></select></td>
             </tr></tbody></table></div>
-        <p v-else class="suave">Nenhuma oportunidade aberta com previsão de fechamento neste mês.</p>
+        <p v-else class="suave">Nenhuma oportunidade aberta{{ cat ? ' nesta categoria' : '' }} com previsão de fechamento neste mês.</p>
     </section>
 </template>

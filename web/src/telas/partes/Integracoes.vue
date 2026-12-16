@@ -198,7 +198,7 @@ const curl = (qual, exemplo) => `curl -X POST ${base}/${qual} \\\n  -H "X-Api-Ke
         <h2>Tempo real (WebSocket)</h2>
         <p class="suave pequeno">Para receber os eventos na hora, sem esperar uma chamada, o seu sistema abre uma conexão com o endereço abaixo e,
             como primeira mensagem, se apresenta com uma chave de API e diz quais eventos quer (<code>lead.*</code> = tudo de leads; sem a lista = todos).
-            A partir daí cada evento chega como uma mensagem em JSON. Os detalhes estão na <a href="/api/docs" target="_blank" rel="noopener">documentação da API</a>.</p>
+            A partir daí cada evento chega como uma mensagem em JSON. Os detalhes estão na documentação da API (<code>/api/docs</code>, que fica fechada: peça à Vantia para abrir durante a integração).</p>
         <div class="grade-2" style="align-items:start">
             <div>
                 <h3>Endereço</h3>

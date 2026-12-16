@@ -144,9 +144,10 @@ def _erro_da(j: dict, status: int) -> str:
 
 
 def assinatura_valida(app_secret: str | None, corpo: bytes, cabecalho: str | None) -> bool:
-    """Confere a assinatura do webhook (X-Hub-Signature-256: sha256=HMAC do corpo com o App Secret)."""
+    """Confere a assinatura do webhook (X-Hub-Signature-256: sha256=HMAC do corpo com o App Secret).
+    Sem App Secret cadastrado não dá para conferir: a mensagem é RECUSADA (como no webhook das lojas)."""
     if app_secret is None or not app_secret.strip():
-        return True  # sem App Secret cadastrado: não dá para conferir
+        return False
     if cabecalho is None or not cabecalho.startswith("sha256="):
         return False
     esperado = hmac.new(app_secret.encode(), corpo, hashlib.sha256).hexdigest()

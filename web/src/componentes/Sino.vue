@@ -10,10 +10,13 @@ import { useRoute } from 'vue-router';
 import { api } from '../api.js';
 import { aoEvento } from '../tempo-real.js';
 
-const ICONE = { ATRASADA: '⏰', HOJE: '📅', LEAD_NOVO: '✨', FORA_PERIODICIDADE: '📞', APROVACAO: '✅', MENSAGEM: '💬' };
+const ICONE = { ATRASADA: '⏰', HOJE: '📅', LEAD_NOVO: '✨', FORA_PERIODICIDADE: '📞', APROVACAO: '✅', MENSAGEM: '💬', TESTE: '⏳' };
 const CHAVE_VISTOS = 'vantia.avisados';
 const AVISAVEIS = ['ATRASADA', 'HOJE', 'LEAD_NOVO', 'APROVACAO', 'MENSAGEM'];
 
+/** extras: avisos da conta que não vêm da API (ex.: teste grátis), sempre no topo da lista.
+ *  { tipo, chave, titulo, detalhe, link?, destaque? } — só os com destaque contam no número do sino. */
+const props = defineProps({ extras: { type: Array, default: () => [] } });
 const rota = useRoute();
 const botao = ref(null);
 const painel = ref(null);
@@ -21,7 +24,7 @@ const aberto = ref(false);
 const r = ref(null);   // última resposta de /api/notificacoes: { total, itens: [{ tipo, titulo, detalhe, link, chave }] }
 const permissao = ref('Notification' in window ? Notification.permission : 'indisponivel');
 
-const total = computed(() => r.value?.total ?? 0);
+const total = computed(() => (r.value?.total ?? 0) + props.extras.filter(x => x.destaque).length);
 const rotulo = computed(() => !r.value ? 'Notificações' : total.value ? `Notificações: ${total.value} pendente(s)` : 'Notificações: nada pendente');
 
 const ler = k => { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; } };
@@ -102,6 +105,11 @@ onUnmounted(() => {
             <template v-if="aberto">
                 <div class="sino-topo"><strong>Notificações</strong>
                     <button v-if="permissao === 'default'" class="botao secundario mini" type="button" @click="permitir">Avisar no navegador</button></div>
+                <ul v-if="extras.length" class="sino-lista">
+                    <li v-for="x in extras" :key="x.chave"><component :is="x.link ? 'a' : 'div'" :href="x.link || null" class="sino-item" :class="{ alerta: x.destaque }">
+                        <span aria-hidden="true">{{ ICONE[x.tipo] || '🔔' }}</span>
+                        <span><strong>{{ x.titulo }}</strong><small>{{ x.detalhe }}</small></span></component></li>
+                </ul>
                 <p v-if="!r" class="suave">Carregando…</p>
                 <template v-else-if="r.itens.length">
                     <ul class="sino-lista">
@@ -111,7 +119,8 @@ onUnmounted(() => {
                     </ul>
                     <p v-if="r.total > r.itens.length" class="suave pequeno" style="margin:8px 12px">E mais {{ r.total - r.itens.length }}. Veja na Agenda.</p>
                 </template>
-                <p v-else class="suave" style="padding:12px">Tudo em dia. 🎉</p>
+                <p v-else-if="!extras.length" class="suave" style="padding:12px">Tudo em dia. 🎉</p>
+                <p v-else class="suave pequeno" style="padding:4px 12px 10px">Nenhuma pendência no CRM.</p>
             </template>
         </div>
     </div>

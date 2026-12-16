@@ -57,10 +57,12 @@ def test_chave_so_abre_a_integracao_e_so_o_admin_cria(cliente, nova_conta):
     assert gestor.post("/api/chaves", {"nome": "x"}).status_code == 403
     assert a.get("/api/chaves").status_code == 200  # o administrador do cliente gerencia as próprias chaves
     sup = a.suporte()
-    assert sup.post("/api/chaves", {}).json() == {"erro": "Dê um nome para a chave."}
-    assert sup.post("/api/chaves", {"nome": "n" * 81}).json() == {"erro": "Nome muito longo."}
+    # Criar e revogar chave é do administrador do cliente: a sessão de suporte só lista (auditoria R-19).
+    assert sup.post("/api/chaves", {"nome": "do suporte"}).status_code == 403
+    assert a.post("/api/chaves", {}).json() == {"erro": "Dê um nome para a chave."}
+    assert a.post("/api/chaves", {"nome": "n" * 81}).json() == {"erro": "Nome muito longo."}
 
-    r = sup.post("/api/chaves", {"nome": " Meu outro CRM "})
+    r = a.post("/api/chaves", {"nome": " Meu outro CRM "})
     assert r.status_code == 201
     chave = r.json()["segredo"]
     assert chave.startswith("vtk_") and len(chave) == 52
@@ -84,7 +86,8 @@ def test_chave_so_abre_a_integracao_e_so_o_admin_cria(cliente, nova_conta):
     assert sup.get("/api/chaves").json()[0]["ultimoUso"] is not None
 
     id_ = sup.get("/api/chaves").json()[0]["id"]
-    assert sup.delete(f"/api/chaves/{id_}").status_code == 204
+    assert sup.delete(f"/api/chaves/{id_}").status_code == 403
+    assert a.delete(f"/api/chaves/{id_}").status_code == 204
     assert com.get("/api/integracao/v1/ping").status_code == 401, "revogada"
     assert sup.get("/api/chaves").json()[0]["revogada"] is True
 
@@ -99,7 +102,7 @@ def test_chave_para_de_funcionar_se_o_dono_deixa_de_ser_admin(cliente, conta):
 
 def test_chaves_sao_de_cada_empresa_e_tem_limite(nova_conta):
     a, b = nova_conta(), nova_conta()
-    sa, sb = a.suporte(), b.suporte()
+    sa, sb = a, b  # criar e revogar chave é do administrador (a sessão de suporte só lista)
     nova_chave(a)
     id_a = sa.get("/api/chaves").json()[0]["id"]
     assert sb.get("/api/chaves").json() == []

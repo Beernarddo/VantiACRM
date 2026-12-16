@@ -15,17 +15,14 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
-import os
-import socket
-from urllib.parse import urlparse
+import time
 
 import httpx
 from sqlalchemy import text
 
-from vantia.nucleo import seguranca
+from vantia.nucleo import rede, seguranca
 from vantia.nucleo.acesso import eu
 from vantia.nucleo.comum import agora, exigir, max_tam, texto
 from vantia.nucleo.db import SISTEMA, db, transacao
@@ -39,8 +36,9 @@ MAX_POR_EMPRESA = 10
 ESPERAS_MIN = [1, 5, 30, 120, 360]   # depois da 1ª, 2ª... falha; acabou a lista = desiste dessa entrega
 FALHAS_PARA_DESLIGAR = 20
 TEMPO_LIMITE = 10.0
-# Em desenvolvimento dá para apontar para a própria máquina (VANTIA_WEBHOOK_REDE_INTERNA=1).
-_PERMITE_REDE_INTERNA = os.environ.get("VANTIA_WEBHOOK_REDE_INTERNA", "") == "1"
+# Uma volta do trabalhador não passa disto entregando webhooks (o resto fica para a próxima volta):
+# um destino lento de um cliente não segura as rotinas de todos.
+TEMPO_DA_VOLTA = 30.0
 
 
 def _auditar(acao: str, detalhe: str) -> None:
@@ -48,25 +46,20 @@ def _auditar(acao: str, detalhe: str) -> None:
         from vantia.modulos.auditoria.servico import anotar
 
         anotar(acao, detalhe)
-    except Exception:  # noqa: BLE001  a auditoria não pode impedir a ação
-        log.debug("sem auditoria", exc_info=True)
+    except Exception:  # noqa: BLE001  a auditoria não pode impedir a ação, mas a falha tem de aparecer no log
+        log.error("A auditoria de %s não foi gravada", acao, exc_info=True)
 
 
 def _endereco_publico(url: str) -> None:
-    """Só http(s) e só para fora: impede usar o Vantia para alcançar a rede interna do servidor."""
-    p = urlparse(url)
-    if p.scheme not in ("http", "https") or not p.hostname:
-        raise invalido("Informe um endereço completo, começando com https://")
-    if _PERMITE_REDE_INTERNA:
-        return
-    try:
-        ips = {i[4][0] for i in socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80))}
-    except OSError:
-        raise invalido("Não encontramos esse endereço. Confira se digitou certo.") from None
-    for ip in ips:
-        a = ipaddress.ip_address(ip)
-        if a.is_private or a.is_loopback or a.is_link_local or a.is_reserved or a.is_multicast or a.is_unspecified:
-            raise invalido("Esse endereço aponta para uma rede interna. Use um endereço público.")
+    """Só http(s) e só para fora: impede usar o Vantia para alcançar a rede interna do servidor.
+    A regra mora em vantia/nucleo/rede.py (a mesma das conexões, do aviso no celular e do SMTP)."""
+    rede.conferir_url(url, ao_salvar=True)
+
+
+def _pedir(url: str, corpo: bytes, cabecalhos: dict) -> httpx.Response:
+    """A chamada HTTP em si (os testes trocam esta função). Confere o endereço, conecta no IP conferido,
+    não segue redirecionamento e NÃO lê o corpo da resposta (só o status interessa)."""
+    return rede.pedir("POST", url, conteudo=corpo, cabecalhos=cabecalhos, tempo=TEMPO_LIMITE, max_resposta=0)
 
 
 def _padroes(eventos: list[str] | None) -> str:
@@ -193,8 +186,9 @@ def _postar(url: str, segredo: str, envelope: dict, entrega_id: int) -> tuple[in
     corpo = json.dumps(envelope, default=_padrao, ensure_ascii=False, separators=(",", ":")).encode()
     assinatura = hmac.new(segredo.encode(), corpo, hashlib.sha256).hexdigest()
     try:
-        _endereco_publico(url)  # o DNS pode ter mudado depois do cadastro
-        r = httpx.post(url, content=corpo, timeout=TEMPO_LIMITE, follow_redirects=False, headers={
+        # O endereço é conferido de novo a cada envio (o DNS pode ter mudado depois do cadastro) e a
+        # conexão é feita no IP conferido.
+        r = _pedir(url, corpo, {
             "Content-Type": "application/json", "User-Agent": "Vantia-CRM-Webhook/1",
             "X-Vantia-Evento": envelope["evento"], "X-Vantia-Entrega": str(entrega_id),
             "X-Vantia-Assinatura": "sha256=" + assinatura})
@@ -217,7 +211,9 @@ def enfileirar_novos() -> int:
         if not novos:
             return 0
         ganchos: dict[int, list] = {}
-        for w in s.execute(text("select id, empresa_id, eventos from webhooks where ativo = true")).mappings():
+        # Conta suspensa não recebe webhook (os eventos dela passam sem virar entrega).
+        for w in s.execute(text("select w.id, w.empresa_id, w.eventos from webhooks w join empresas e on e.id = w.empresa_id "
+                                "where w.ativo = true and e.ativa = true")).mappings():
             ganchos.setdefault(w["empresa_id"], []).append(w)
         criadas = 0
         agora_ = dt.datetime.now()
@@ -234,25 +230,37 @@ def enfileirar_novos() -> int:
 
 
 def entregar_pendentes(lote: int = 50) -> int:
-    """Entrega o que está na vez. Cada entrega em transação própria (uma falha não segura as outras)."""
+    """Entrega o que está na vez. Cada entrega em transação própria (uma falha não segura as outras).
+
+    Um destino que falhou nesta volta não é tentado de novo na mesma volta, e a volta inteira tem um
+    teto de tempo (TEMPO_DA_VOLTA): o que sobrar fica para a próxima.
+    """
     with transacao(SISTEMA) as s:
-        ids = [r[0] for r in s.execute(text(
-            "select id from webhook_entregas where situacao = 'PENDENTE' and proxima_tentativa <= :a order by id limit :l"),
+        pendentes = [(r[0], r[1]) for r in s.execute(text(
+            "select id, webhook_id from webhook_entregas where situacao = 'PENDENTE' and proxima_tentativa <= :a order by id limit :l"),
             {"a": dt.datetime.now(), "l": lote})]
     feitas = 0
-    for eid in ids:
+    com_falha: set[int] = set()
+    fim = time.monotonic() + TEMPO_DA_VOLTA
+    for eid, wid in pendentes:
+        if wid in com_falha:
+            continue
+        if time.monotonic() > fim:
+            break
         try:
             with transacao(SISTEMA) as s:
                 e = s.execute(text(
-                    "select e.id, e.tentativas, e.webhook_id, w.url, w.segredo, w.ativo, w.falhas_seguidas, "
+                    "select e.id, e.tentativas, e.webhook_id, w.url, w.segredo, w.ativo, w.falhas_seguidas, emp.ativa as empresa_ativa, "
                     "ev.id as evento_id, ev.tipo, ev.criado_em, ev.empresa_id, ev.dados "
                     "from webhook_entregas e join webhooks w on w.id = e.webhook_id join eventos ev on ev.id = e.evento_id "
+                    "join empresas emp on emp.id = w.empresa_id "
                     "where e.id = :i and e.situacao = 'PENDENTE' for update of e skip locked"), {"i": eid}).mappings().first()
                 if e is None:
                     continue
                 agora_ = dt.datetime.now()
-                if not e["ativo"]:
-                    s.execute(text("update webhook_entregas set situacao = 'FALHOU', erro = 'Webhook desligado' where id = :i"), {"i": eid})
+                if not e["ativo"] or not e["empresa_ativa"]:
+                    s.execute(text("update webhook_entregas set situacao = 'FALHOU', erro = :m where id = :i"),
+                              {"i": eid, "m": "Webhook desligado" if not e["ativo"] else "Conta suspensa"})
                     continue
                 evento = {"id": e["evento_id"], "tipo": e["tipo"], "criado_em": e["criado_em"],
                           "empresa_id": e["empresa_id"], "dados": e["dados"]}
@@ -264,6 +272,7 @@ def entregar_pendentes(lote: int = 50) -> int:
                     s.execute(text("update webhooks set falhas_seguidas = 0, ultimo_status = :s, ultimo_envio = :a where id = :w"),
                               {"s": status, "a": agora_, "w": e["webhook_id"]})
                 else:
+                    com_falha.add(wid)
                     acabou = tent > len(ESPERAS_MIN)
                     proxima = agora_ if acabou else agora_ + dt.timedelta(minutes=ESPERAS_MIN[tent - 1])
                     s.execute(text("update webhook_entregas set situacao = :sit, tentativas = :t, status_http = :s, erro = :er, "

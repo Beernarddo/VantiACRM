@@ -19,6 +19,7 @@ log = logging.getLogger("vantia.auditoria")
 ACOES: dict[str, str] = {
     "LOGIN": "Entrou",
     "LOGIN_FALHOU": "Senha errada",
+    "LOGIN_RECUSADO": "Senha certa, acesso bloqueado",
     "LOGIN_2FA_FALHOU": "Código de verificação errado",
     "SENHA_TROCADA": "Trocou a senha",
     "SENHA_ESQUECIDA": "Pediu link de nova senha",
@@ -76,11 +77,11 @@ def registrar(empresa_id: int | None, usuario_id: int | None, usuario_nome: str 
             with transacao(empresa_id) as s:
                 s.execute(_INSERT, p)
     except Exception:  # noqa: BLE001  a auditoria não pode impedir o login ou a ação
-        log.warning("Não registrou a auditoria %s", acao, exc_info=True)
+        log.error("Não registrou a auditoria %s", acao, exc_info=True)
 
 
 def listar(acao: str | None, usuario_id: int | None, de: dt.date | None, ate: dt.date | None, pagina: int | None) -> dict:
-    """Lista da empresa logada (só a sessão de suporte chega aqui)."""
+    """Lista da empresa logada (o administrador e a sessão de suporte)."""
     onde, p = [], {}
     if acao is not None and acao.strip():
         onde.append("acao = :acao")
@@ -95,7 +96,7 @@ def listar(acao: str | None, usuario_id: int | None, de: dt.date | None, ate: dt
         onde.append("em < :ate")
         p["ate"] = dt.datetime.combine(ate + dt.timedelta(days=1), dt.time.min)
     where = (" where " + " and ".join(onde)) if onde else ""
-    pg = 0 if pagina is None or pagina < 0 else pagina
+    pg = 0 if pagina is None or pagina < 0 else min(pagina, 100_000)
     total = db().execute(text("select count(*) from auditoria" + where), p).scalar_one()
     linhas = db().execute(text("select * from auditoria" + where + " order by em desc, id desc limit :lim offset :off"),
                           {**p, "lim": TAMANHO_PAGINA, "off": pg * TAMANHO_PAGINA}).mappings().all()

@@ -32,11 +32,12 @@ def test_modulo_exigido_por_cada_rota():
     assert Modulo.da_rota("/api/mensagens/estado") is None
     assert Modulo.da_rota("/api/mensagens") is Modulo.WHATSAPP
     assert Modulo.da_rota("/api/relatorios/inspecao") is Modulo.PREVISAO
-    assert Modulo.da_rota("/api/relatorios/vendas") is None
+    assert Modulo.da_rota("/api/relatorios/vendas") is Modulo.RELATORIOS
     assert Modulo.da_rota("/api/integracao/v1/leads") is Modulo.INTEGRACOES
     assert Modulo.da_rota("/api/eu") is None
     assert Modulo.da_chave("lojas") is Modulo.LOJAS and Modulo.da_chave("inventado") is None
-    assert [m.chave for m in Modulo] == ["leads", "whatsapp", "lojas", "previsao", "automacoes", "propostas", "metas", "integracoes"]
+    assert [m.chave for m in Modulo] == ["leads", "whatsapp", "lojas", "previsao", "automacoes", "propostas", "metas", "integracoes",
+                                           "relacionamento", "agenda", "relatorios", "chat", "bi"]
 
 
 def _plano(nome: str) -> int:
@@ -208,7 +209,8 @@ def test_email_sem_smtp_e_simulado():
     # SMTP próprio que não responde: erro legível, sem derrubar com exceção crua.
     with pytest.raises(NegocioException) as e:
         correio.enviar(correio.Email(para, "x", "y"), correio.Smtp("127.0.0.1", 9, None, None, "a@b.com", True))
-    assert e.value.status == 502 and e.value.mensagem.startswith("O servidor de e-mail recusou o envio: ")
+    # A mensagem é fixa: o texto que o servidor (ou a rede) devolveu não volta para a tela.
+    assert e.value.status == 502 and e.value.mensagem == correio.ERRO_CONEXAO
 
 
 def test_qrcode_em_svg():
@@ -277,3 +279,34 @@ def test_referencias_so_acham_dentro_da_empresa_e_do_escopo(nova_conta):
             assert referencias.responsavel(a.usuario_id).id == v1.id
         finally:
             acesso._usuario.reset(t)
+
+
+def test_telas_que_dependem_do_plano(conta):
+    """Relacionamento, Agenda, Relatórios e Chat são módulos: no Essencial as rotas deles recusam e a
+    base (clientes, tarefas da oportunidade, visão geral) continua funcionando."""
+    assert Modulo.da_rota("/api/contratos/3") is Modulo.RELACIONAMENTO and Modulo.da_rota("/api/faturamento/resumo") is Modulo.RELACIONAMENTO
+    assert Modulo.da_rota("/api/atividades/calendario") is Modulo.AGENDA and Modulo.da_rota("/api/atividades") is None
+    assert Modulo.da_rota("/api/relatorios/vendas") is Modulo.RELATORIOS and Modulo.da_rota("/api/chat/grupos") is Modulo.CHAT
+    assert Modulo.da_rota("/api/organizacoes/1") is None and Modulo.da_rota("/api/visao-geral") is None
+    hoje = dt.date.today().isoformat()
+    travadas = ("/api/chat", "/api/faturamento/resumo", f"/api/relatorios/vendas?de={hoje}&ate={hoje}",
+                f"/api/atividades/calendario?de={hoje}&ate={hoje}")
+    for rota in travadas:  # plano Completo: tudo abre
+        assert conta.get(rota).status_code == 200, rota
+    eu = conta.get("/api/eu").json()["empresa"]
+    assert {"relacionamento", "agenda", "relatorios", "chat"} <= set(eu["modulos"]) and eu["usuariosAtivos"] == 1
+
+    planos.definir_conta(conta.empresa_id, _plano("Essencial"), None, None)
+    try:
+        for rota in travadas:
+            r = conta.get(rota)
+            assert r.status_code == 403 and "O plano da sua empresa não inclui" in r.json()["erro"], rota
+        for rota in ("/api/organizacoes", "/api/atividades?filtro=hoje", "/api/visao-geral", "/api/funil/etapas"):
+            assert conta.get(rota).status_code == 200, rota
+        eu = conta.get("/api/eu").json()["empresa"]
+        assert eu["modulos"] == ["propostas"] and eu["maxUsuarios"] == 3
+        # Avulso: liga só a agenda.
+        planos.definir_conta(conta.empresa_id, _plano("Essencial"), ["agenda"], None)
+        assert conta.get(travadas[3]).status_code == 200 and conta.get("/api/chat").status_code == 403
+    finally:
+        planos.definir_conta(conta.empresa_id, _plano("Completo"), None, None)

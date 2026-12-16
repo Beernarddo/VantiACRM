@@ -87,6 +87,12 @@ def test_aprovacao_de_desconto(conta):
     r = v.get(f"/api/oportunidades/{op}/proposta")
     assert r.status_code == 409
     assert r.json() == {"erro": "Desconto de 25% aguardando aprovação do gestor. A proposta sai depois de aprovada."}
+    # Auditoria N-21: com o desconto pendente a venda não fecha (antes, ganhar contornava a alçada).
+    r = v.post(f"/api/oportunidades/{op}/ganhar")
+    assert r.status_code == 409 and r.json() == {
+        "erro": "Falta a aprovação do desconto de 25%: a venda só pode ser marcada como ganha depois que o gestor aprovar."}
+    assert conta.post(f"/api/oportunidades/{op}/ganhar").status_code == 409  # nem a gestão, sem decidir o desconto
+    assert v.get(f"/api/oportunidades/{op}").json()["oportunidade"]["status"] == "ABERTA"
     assert [o["id"] for o in conta.get("/api/aprovacoes").json()] == [op]
     assert v.get("/api/aprovacoes").status_code == 403
     assert conta.get("/api/notificacoes").json()["aprovacoes"] == 1
@@ -103,6 +109,8 @@ def test_aprovacao_de_desconto(conta):
     assert "Desconto recusado: Máximo 15%" in str(v.get("/api/notificacoes").json()["itens"])
     assert v.get(f"/api/oportunidades/{op}/proposta").json() == {"erro": "Desconto recusado: Máximo 15%. Ajuste os itens da proposta."}
     assert conta.post(f"/api/oportunidades/{op}/aprovacao", {"aprovar": True}).status_code == 409
+    r = v.post(f"/api/oportunidades/{op}/ganhar")  # desconto recusado também não fecha
+    assert r.status_code == 409 and r.json()["erro"].startswith("O desconto desta proposta foi recusado (Máximo 15%)")
 
     # Volta para 15%: pede de novo; gestor (até 20%) aprova; a proposta sai; baixar o desconto mantém aprovado.
     itens(op, 15)
@@ -117,6 +125,9 @@ def test_aprovacao_de_desconto(conta):
     assert v.get(f"/api/oportunidades/{op2}").json()["oportunidade"]["aprovacao"] is None
     tipos = [e["tipo"] for e in eventos(conta, "proposta.%")]
     assert tipos[0] == "proposta.criada" and "proposta.atualizada" in tipos
+    # Aprovado (ou dentro do limite), a venda fecha normalmente.
+    assert v.post(f"/api/oportunidades/{op}/ganhar").status_code == 200
+    assert v.post(f"/api/oportunidades/{op2}/ganhar").status_code == 200
 
 
 def test_inspecao_do_pipeline(nova_conta):

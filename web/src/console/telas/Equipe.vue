@@ -1,5 +1,7 @@
 <!-- Equipe Vantia (#/equipe): quem entra no Console. Criar pessoa (senha provisória), desativar/reativar e
-     refazer a verificação em duas etapas de quem perdeu o celular. -->
+     refazer a verificação em duas etapas de quem perdeu o celular e gerar senha provisória para quem esqueceu a senha.
+     Tudo fica na Auditoria do Console, e refazer/gerar senha encerra as sessões da pessoa. Os administradores da
+     plataforma (VANTIA_PLATAFORMA_ADMINS) só têm o acesso mexido por eles mesmos ou pelo comando do servidor. -->
 <script setup>
 import { ref } from 'vue';
 import { get, post, put } from '../api.js';
@@ -21,14 +23,23 @@ async function nova() {
 }
 
 async function ativar(o) {
-    await put(`/operadores/${o.id}/ativo`, { ativo: !o.ativo });
+    try { await put(`/operadores/${o.id}/ativo`, { ativo: !o.ativo }); } catch (e) { aviso(e.message, 'erro'); return; }
     await recarregar();
 }
 
 async function zerar(o) {
     if (!await confirmar('Refazer a verificação?', 'No próximo login (com a verificação ligada) a pessoa lê um QR code novo no app autenticador.', 'Refazer')) return;
-    await post(`/operadores/${o.id}/zerar-2fa`);
-    aviso('Pronto: no próximo login ela configura de novo.');
+    try { await post(`/operadores/${o.id}/zerar-2fa`); } catch (e) { aviso(e.message, 'erro'); return; }
+    await recarregar();
+    aviso('Pronto: as sessões dela foram encerradas e no próximo login ela configura de novo.');
+}
+
+async function novaSenha(o) {
+    if (!await confirmar('Gerar senha provisória?', 'A senha atual deixa de valer, as sessões abertas da pessoa são encerradas e ela cria uma senha nova no próximo acesso.', 'Gerar')) return;
+    let r;
+    try { r = await post(`/operadores/${o.id}/redefinir-senha`); } catch (e) { aviso(e.message, 'erro'); return; }
+    await recarregar();
+    abrirModal(MostrarSenha, { titulo: 'Senha provisória gerada', nome: o.nome, email: o.email, senha: r.senhaProvisoria, endereco: location.origin + '/console' });
 }
 </script>
 
@@ -55,6 +66,7 @@ async function zerar(o) {
                                 <template v-if="o.id !== estado.eu.id">
                                     <button class="botao secundario mini" type="button" @click="ativar(o)">{{ o.ativo ? 'Desativar' : 'Reativar' }}</button>
                                     <button v-if="o.doisFatores" class="botao secundario mini" type="button" title="Perdeu o celular" @click="zerar(o)">Refazer 2 etapas</button>
+                                    <button v-if="o.ativo" class="botao secundario mini" type="button" title="Esqueceu a senha" @click="novaSenha(o)">Nova senha</button>
                                 </template>
                             </div>
                         </td>

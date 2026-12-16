@@ -15,7 +15,7 @@ def test_cadastro_e_cnpj_unico(conta):
     assert o["nome"] == "Mercado Sol LTDA" and o["documento"] == "11222333000144" and o["uf"] == "SP"
     assert o["situacao"] == "PROSPECT" and o["clienteDesde"] is None and o["foraDaPeriodicidade"] is False
     assert o["responsavel"]["id"] == conta.usuario_id and o["extras"] == {}
-    assert set(ficha) == {"organizacao", "podeEditarPosVenda", "contatos", "relacionamentos", "alteracoes", "oportunidades",
+    assert set(ficha) == {"organizacao", "podeEditar", "podeExcluir", "podeEditarPosVenda", "contatos", "relacionamentos", "alteracoes", "oportunidades",
                           "atividades", "matriz", "filiais", "grupo"}
     assert ficha["grupo"] is None and ficha["matriz"] is None and ficha["oportunidades"] == []
     # O próprio cadastro pode manter o CNPJ; mudar a situação fica no histórico.
@@ -56,7 +56,7 @@ def test_pos_venda_guarda_quem_mudou_o_que(conta):
     pv = {"farol": "Amarelo", "periodicidade": "Mensal", "statusPosVenda": "6-Relacionamento/Rotina", "potencial": 5000,
           "share": 40, "quantidadePa": 12, "comentario": "Gosta de ligação"}
     r = outro.put(f"/api/organizacoes/{cli}/pos-venda", pv)  # vendedor que não é o responsável
-    assert r.status_code == 403 and r.json() == {"erro": "Só o responsável pelo cliente ou um gestor altera o pós-venda."}
+    assert r.status_code == 403 and r.json() == {"erro": "Só o responsável pelo cliente ou o gestor dele altera o pós-venda."}
     assert dono.put(f"/api/organizacoes/{cli}/pos-venda", pv).status_code == 200
     # Mesmos valores (40 e 40.00 são o mesmo número): nada novo no histórico.
     assert dono.put(f"/api/organizacoes/{cli}/pos-venda", {**pv, "share": 40.00, "potencial": "5000.00"}).status_code == 200
@@ -80,7 +80,8 @@ def test_pos_venda_guarda_quem_mudou_o_que(conta):
 
 def test_relacionamento_atualiza_ultimo_contato(conta):
     v1, v2 = conta.novo_usuario("VENDEDOR"), conta.novo_usuario("VENDEDOR")
-    cli = criado(conta.post("/api/organizacoes", {"nome": "Cliente R"}))
+    # Regra nova (auditoria R-03): só registra contato quem cuida do cliente; por isso o cliente é do v1.
+    cli = criado(conta.post("/api/organizacoes", {"nome": "Cliente R", "responsavelId": v1.id}))
     outro_cli = criado(conta.post("/api/organizacoes", {"nome": "Outro cliente"}))
     contato_outro = criado(conta.post("/api/contatos", {"nome": "Pessoa do outro", "organizacaoId": outro_cli}))
     contato = criado(conta.post("/api/contatos", {"nome": "Joana", "organizacaoId": cli, "celular": "(11) 98888-7777",
@@ -109,7 +110,10 @@ def test_relacionamento_atualiza_ultimo_contato(conta):
     errado = v1.post(url, {**rel("Telefone", "x"), "contatoId": contato_outro})  # contato de outro cliente
     assert errado.status_code == 400 and errado.json() == {"erro": "Este contato não é deste cliente."}
     negado = v2.delete(f"/api/relacionamentos/{r2}")  # só quem registrou
-    assert negado.status_code == 403 and negado.json() == {"erro": "Só quem registrou (ou um gestor) pode corrigir ou apagar."}
+    assert negado.status_code == 403 and negado.json() == {"erro": "Só quem registrou (ou o gestor do cliente) pode corrigir ou apagar."}
+    # Regra nova: o vendedor que não cuida do cliente vê o histórico, mas não registra contato nele.
+    alheio = v2.post(url, rel("Telefone", "x"))
+    assert alheio.status_code == 403 and alheio.json() == {"erro": "Só o responsável pelo cliente ou o gestor dele registra contato neste cliente."}
     assert v2.put(f"/api/relacionamentos/{r2}", rel("Telefone", "x")).status_code == 403
 
     # Corrigir marca "editado"; apagar o de hoje faz o último contato voltar para 10 dias atrás.
@@ -123,6 +127,7 @@ def test_relacionamento_atualiza_ultimo_contato(conta):
     ev = eventos(conta, "relacionamento.")
     assert [e[0] for e in ev] == ["relacionamento.contato_registrado"] * 2
     assert ev[0][1]["organizacaoId"] == cli and ev[0][1]["tipo"] == "Telefone" and ev[0][1]["usuarioId"] == v1.id
+    assert ev[0][2] == v1.id  # o dono do evento é o responsável pelo cliente (não vai mais para todo mundo)
 
 
 def test_filtros_da_carteira_como_no_pos_venda(conta):
@@ -154,7 +159,8 @@ def test_buscar_acha_por_telefone_cnpj_e_mostra_dono_do_lead(conta):
     cli = criado(conta.post("/api/organizacoes", {"nome": "Padaria Central", "documento": "12.345.678/0001-90",
                                                   "telefone": "(19) 3333-4444"}))
     conta.post("/api/contatos", {"nome": "Carla", "organizacaoId": cli, "celular": "(11) 98765-4321"})
-    v2.post("/api/leads", {"razaoSocial": "Oficina do Zé", "telefone": "(21) 2222-1111", "cnpj": "99.888.777/0001-66"})
+    v2.post("/api/leads", {"razaoSocial": "Oficina do Zé", "telefone": "(21) 2222-1111", "cnpj": "99.888.777/0001-66",
+                           "contatoNome": "Zé"})
 
     assert v1.get("/api/crm/busca?q=98765-4321").json()["contatos"][0]["nome"] == "Carla"
     assert v1.get("/api/crm/busca?q=1933334444").json()["clientes"][0]["nome"] == "Padaria Central"
@@ -163,7 +169,10 @@ def test_buscar_acha_por_telefone_cnpj_e_mostra_dono_do_lead(conta):
     assert lead["razaoSocial"] == "Oficina do Zé" and lead["responsavel"]["id"] == v2.id
     assert lead["podeAbrir"] is False  # lead de outro vendedor: aparece, mas não abre
     assert set(lead) == {"id", "razaoSocial", "cnpj", "contatoNome", "telefone", "status", "responsavel", "podeAbrir"}
-    assert v2.get("/api/crm/busca?q=99888777").json()["leads"][0]["podeAbrir"] is True
+    # Regra nova (auditoria R-07): do lead alheio só sai que existe e de quem é, sem os dados de contato.
+    assert (lead["cnpj"], lead["contatoNome"], lead["telefone"]) == (None, None, None)
+    dele = v2.get("/api/crm/busca?q=99888777").json()["leads"][0]
+    assert dele["podeAbrir"] is True and (dele["cnpj"], dele["contatoNome"]) == ("99888777000166", "Zé")
     assert v1.get("/api/crm/busca?q=p").json() == {"q": "p", "clientes": [], "leads": [], "contatos": []}
     assert v1.get("/api/crm/busca").json()["q"] == ""
 
@@ -175,7 +184,8 @@ def test_buscar_acha_por_telefone_cnpj_e_mostra_dono_do_lead(conta):
 
 def test_contatos_cadastro_busca_e_exclusao(conta):
     v = conta.novo_usuario("VENDEDOR")
-    cli = criado(conta.post("/api/organizacoes", {"nome": "Hotel Azul"}))
+    # Regra nova (auditoria R-03): só cadastra contato no cliente quem cuida dele; por isso o cliente é do v.
+    cli = criado(conta.post("/api/organizacoes", {"nome": "Hotel Azul", "responsavelId": v.id}))
     assert v.post("/api/contatos", {"nome": " "}).json() == {"erro": "Informe o nome do contato."}
     assert v.post("/api/contatos", {"nome": "X", "ramal": "1" * 11}).json() == {"erro": "Ramal muito longo."}
     assert v.post("/api/contatos", {"nome": "X", "organizacaoId": 999999}).json() == {"erro": "Empresa não encontrada."}
@@ -194,13 +204,17 @@ def test_contatos_cadastro_busca_e_exclusao(conta):
         assert nomes(v.get("/api/contatos", params={"q": q})) == ["Bia Souza"], q
     assert v.get("/api/contatos?q=12").json()["total"] == 0  # menos de 3 dígitos não procura telefone
 
-    r = v.put(f"/api/contatos/{c['id']}", {"nome": "Bia S.", "cargo": "Diretora"})
+    # Regra nova: campo que NÃO vem fica como está (antes, mandar só o nome apagava o resto);
+    # para limpar, manda-se o campo vazio/nulo.
+    r = v.put(f"/api/contatos/{c['id']}", {"nome": "Bia S.", "cargo": "Diretora", "email": None, "organizacaoId": None})
     assert r.status_code == 200 and r.json()["organizacao"] is None and r.json()["email"] is None
+    assert r.json()["telefone"] == "(11) 3333-0000" and r.json()["papeis"] == ["Instalação"]
     assert r.json()["responsavel"]["id"] == v.id
     r = conta.put(f"/api/contatos/{c['id']}", {"nome": "Bia S.", "organizacaoId": cli, "responsavelId": conta.usuario_id})
     assert r.json()["responsavel"]["id"] == conta.usuario_id
     ficha = v.get(f"/api/contatos/{c['id']}").json()
-    assert set(ficha) == {"contato", "oportunidades", "atividades"} and ficha["contato"]["nome"] == "Bia S."
+    assert set(ficha) == {"contato", "podeEditar", "podeExcluir", "oportunidades", "atividades"}
+    assert ficha["contato"]["nome"] == "Bia S." and ficha["podeEditar"] is True and ficha["podeExcluir"] is False
 
     # Só a gestão exclui, e não com vínculo.
     assert v.delete(f"/api/contatos/{c['id']}").status_code == 403
@@ -220,7 +234,7 @@ def test_contatos_cadastro_busca_e_exclusao(conta):
     org = eventos(conta, "organizacao.")
     assert [e[0] for e in org] == ["organizacao.criada", "organizacao.excluida"]
     assert org[0][1] == {"id": cli, "nome": "Hotel Azul", "documento": None, "situacao": "PROSPECT",
-                         "responsavelId": conta.usuario_id} and org[0][2] is None
+                         "responsavelId": v.id} and org[0][2] == v.id
     aud = conta.suporte().get("/api/auditoria?acao=EXCLUSAO").json()["itens"]
     assert f"Cliente #{cli} Hotel Azul" in [i["detalhe"] for i in aud]
 

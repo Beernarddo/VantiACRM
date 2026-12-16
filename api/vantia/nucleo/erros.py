@@ -5,7 +5,7 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
@@ -57,6 +57,11 @@ def registrar(app: FastAPI) -> None:
     @app.exception_handler(IntegrityError)
     async def _integridade(req: Request, e: IntegrityError):
         return resposta_erro(409, "Já existe um registro com esses dados.")
+
+    @app.exception_handler(DataError)
+    async def _dado_recusado(req: Request, e: DataError):
+        # O banco recusou o valor (texto com NUL, número que não cabe na coluna): entrada inválida, não erro nosso.
+        return resposta_erro(400, "Dados inválidos.")
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(req: Request, e: StarletteHTTPException):

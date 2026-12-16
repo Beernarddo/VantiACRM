@@ -25,12 +25,12 @@ def catalogo():
     return servico.catalogo()
 
 
-@r.post("", status=201)
+@r.post("", status=201, sem_suporte="criar webhooks")
 def criar(req: WebhookReq):
     return servico.criar(req.nome, req.url, req.eventos)
 
 
-@r.put("/{id}")
+@r.put("/{id}", sem_suporte="mudar o endereço de webhooks")
 def atualizar(id: int, req: WebhookReq):
     return servico.atualizar(id, req.nome, req.url, req.eventos, req.ativo)
 

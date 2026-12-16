@@ -1,4 +1,6 @@
 """Canais (admin), mensagens (todos) e o webhook público do WhatsApp."""
+import hmac
+
 from anyio import from_thread
 from fastapi import Query, Request
 from starlette.responses import PlainTextResponse, Response
@@ -143,7 +145,8 @@ def verificar(chave: str, modo: str | None = Query(None, alias="hub.mode"), toke
     if c is None:
         return Response(status_code=404)
     cfg = servico.whatsapp_de(c) if c.tipo == CanalTipo.WHATSAPP else None
-    if modo == "subscribe" and cfg is not None and cfg.get("verifyToken") is not None and cfg["verifyToken"] == token:
+    if (modo == "subscribe" and cfg is not None and cfg.get("verifyToken") is not None and token is not None
+            and hmac.compare_digest(str(cfg["verifyToken"]).encode(), token.encode())):
         return PlainTextResponse(desafio or "")
     return PlainTextResponse("verify token não confere", status_code=403)
 

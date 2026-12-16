@@ -9,9 +9,10 @@ r = Rotas("/api/previsao")
 
 
 @r.get("")
-def calcular(mes: str | None = None, responsavel_id: int | None = Query(None, alias="responsavelId")):
-    """mes = AAAA-MM (padrão: mês atual)."""
-    return servico.calcular(mes, responsavel_id)
+def calcular(mes: str | None = None, responsavel_id: int | None = Query(None, alias="responsavelId"),
+             vencidas: bool = False):
+    """mes = AAAA-MM (padrão: mês atual). vencidas=true: no mês atual, inclui as abertas com previsão vencida."""
+    return servico.calcular(mes, responsavel_id, vencidas)
 
 
 @r.put("/{mes}/ajustes/{usuario_id}", status=204)

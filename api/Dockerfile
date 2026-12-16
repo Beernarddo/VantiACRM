@@ -8,5 +8,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 USER vantia
 EXPOSE 8000
-# A API aplica as migrações pendentes antes de subir (python -m vantia.migrar).
-CMD ["sh", "-c", "python -m vantia.migrar && exec uvicorn vantia.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+# Só a API: as migrações rodam antes, no serviço "migrar" do docker-compose (python -m vantia.migrar),
+# que é o único que recebe a senha do dono do banco.
+# --no-proxy-headers: o uvicorn não reescreve o IP a partir de X-Forwarded-For; quem decide em que
+#   proxy confiar é vantia/nucleo/acesso.py (ip_do_cliente).
+# --ws-max-size: mensagem de WebSocket de no máximo 64 KB (o cliente só manda entrar/assinar/ping).
+CMD ["uvicorn", "vantia.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--ws-max-size", "65536"]

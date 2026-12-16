@@ -2,6 +2,12 @@
 linha dentro de aspas, e arquivo em UTF-8 ou Windows-1252 (o "CSV" comum do Excel)."""
 from __future__ import annotations
 
+from vantia.nucleo.erros import invalido
+
+# Os mesmos tetos da planilha do Excel (planilha_excel.py): a leitura para cedo, com mensagem clara.
+MAX_LINHAS = 5000
+MAX_COLUNAS = 200
+
 
 def ler(conteudo: bytes) -> list[list[str]]:
     texto = _decodificar(conteudo)
@@ -18,8 +24,12 @@ def ler(conteudo: bytes) -> list[list[str]]:
         nonlocal atual
         atual.append("".join(campo))
         campo.clear()
+        if len(atual) > MAX_COLUNAS:
+            raise invalido(f"A planilha tem colunas demais (mais de {MAX_COLUNAS}). Confira o separador ou apague as colunas vazias.")
         if any(c.strip() for c in atual):  # linha toda em branco não conta
             linhas.append(atual)
+            if len(linhas) > MAX_LINHAS + 1:
+                raise invalido(f"A planilha tem mais de {MAX_LINHAS} linhas. Divida em partes.")
         atual = []
 
     while i < n:

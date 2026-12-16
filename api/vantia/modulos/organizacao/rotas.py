@@ -21,9 +21,12 @@ class MatrizReq(Req):
 def pesquisar(q: str | None = None, responsavel_id: int | None = Query(None, alias="responsavelId"),
               situacao: str | None = None, farol: str | None = None,
               sem_contato30: bool = Query(False, alias="semContato30"),
-              fora_da_periodicidade: bool = Query(False, alias="foraDaPeriodicidade"), pagina: int | None = None):
+              fora_da_periodicidade: bool = Query(False, alias="foraDaPeriodicidade"),
+              sem_responsavel: bool = Query(False, alias="semResponsavel"),
+              nunca_contatado: bool = Query(False, alias="nuncaContatado"), pagina: int | None = None):
     """farol: Verde, Amarelo, Vermelho ou SEM. situacao: PROSPECT, CLIENTE, INATIVO."""
-    return servico.pesquisar(Filtro(q, responsavel_id, situacao, farol, sem_contato30, fora_da_periodicidade), pagina)
+    return servico.pesquisar(Filtro(q, responsavel_id, situacao, farol, sem_contato30, fora_da_periodicidade,
+                                    sem_responsavel, nunca_contatado), pagina)
 
 
 @r.get("/resumo")

@@ -188,9 +188,13 @@ def preco(p: Decimal | None) -> Decimal | None:
     if p is None:
         return None
     p = Decimal(str(p))
-    if p < 0 or p >= Decimal("1000000"):
+    if not p.is_finite() or p < 0 or p >= Decimal("1000000"):
         raise invalido("Preço inválido.")
-    return p.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    # O limite vale para o valor que será GRAVADO: 999999,999 arredonda para 1.000.000,00.
+    p = p.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if p >= Decimal("1000000"):
+        raise invalido("Preço inválido.")
+    return p
 
 
 def _validar(r: PlanoReq | None) -> None:
@@ -198,6 +202,8 @@ def _validar(r: PlanoReq | None) -> None:
         raise invalido("Dê um nome ao plano.")
     if len(r.nome.strip()) > 60:
         raise invalido("Nome muito longo.")
+    if any(c in r.nome for c in "<>") or any(ord(c) < 32 for c in r.nome):
+        raise invalido("O nome do plano não pode ter os sinais < e >.")
 
 
 def _modulos(lista: list[str] | None) -> list[str]:

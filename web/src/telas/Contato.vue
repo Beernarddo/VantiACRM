@@ -47,8 +47,8 @@ async function excluir() {
         </div>
         <div class="acoes-ficha">
             <button class="botao" type="button" @click="novaOportunidade">Nova oportunidade</button>
-            <button class="botao secundario" type="button" @click="editar">Editar</button>
-            <button v-if="sessao.gerencia" class="botao secundario" type="button" @click="excluir">Excluir</button>
+            <button v-if="d.podeEditar" class="botao secundario" type="button" @click="editar">Editar</button>
+            <button v-if="sessao.gerencia && d.podeExcluir" class="botao secundario" type="button" @click="excluir">Excluir</button>
         </div>
     </div>
     <div class="ficha">

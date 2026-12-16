@@ -2,7 +2,10 @@
 
 Rodar (com o `db` do docker compose no ar):
 
-    docker compose run --rm -e VANTIA_DB_NOME=vantia_teste api pytest -q
+    docker compose run --rm --no-deps -e VANTIA_DB_NOME=vantia_teste migrar pytest -q
+
+(O serviço é o "migrar", não o "api": os testes recriam o banco e rodam as migrações, e só o "migrar"
+recebe a senha do dono do banco. A API e o trabalhador rodam sem ela.)
 
 O banco `vantia_teste` é recriado do zero a cada rodada (nunca aponte para o banco de uso).
 Cada teste cria as próprias contas com e-mails únicos, então os testes não dependem um do outro.
@@ -24,6 +27,9 @@ os.environ.setdefault("VANTIA_DB_NOME", "vantia_teste")
 os.environ.setdefault("VANTIA_WEBHOOK_REDE_INTERNA", "1")
 os.environ["VANTIA_LIMITE_TENTATIVAS"] = "true"  # o .env local pode desligar a trava; nos testes ela vale
 os.environ["VANTIA_TESTE_DIAS"] = os.environ.get("VANTIA_TESTE_DIAS_NOS_TESTES", "14")
+os.environ["VANTIA_URL_PUBLICA"] = "http://localhost:8091"  # as chaves "só em localhost" valem nos testes
+os.environ.setdefault("VANTIA_BCRYPT_CUSTO", "10")  # o menor aceito: os testes criam centenas de senhas
+os.environ["VANTIA_CONSOLE_EXIGIR_2FA"] = "true"  # o .env local pode desligar; os testes exigem
 
 # O comando "pytest" (sem "python -m") põe só esta pasta no caminho de importação: falta a da API.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -35,6 +41,8 @@ SENHA = "senha-forte-123"
 
 
 def _recriar_banco() -> None:
+    assert config().db_url_admin, ('Falta a senha do dono do banco: rode os testes pelo serviço "migrar" '
+                                   "(docker compose run --rm --no-deps -e VANTIA_DB_NOME=vantia_teste migrar pytest -q)")
     url = make_url(config().db_url_admin)
     assert url.database != "vantia", "Os testes apagam o banco: use VANTIA_DB_NOME=vantia_teste"
     adm = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
@@ -114,8 +122,20 @@ class Conta:
         campos, auditoria...). É o que o Console faz em "entrar como", sem depender do módulo dele."""
         from vantia.modulos.auth.servico import entrar_como_suporte
 
-        t = entrar_como_suporte(self.empresa_id, 1, "Suporte Teste")["token"]
+        t = entrar_como_suporte(self.empresa_id, operador_de_suporte(), "Suporte Teste")["token"]
         return Pessoa(self.c, t, self.usuario_id, self.email)
+
+
+def operador_de_suporte() -> int:
+    """Id de um operador ativo do Console: a sessão de suporte só vale enquanto quem a abriu está ativo."""
+    from vantia.nucleo.db import como_sistema
+
+    with como_sistema() as s:
+        i = s.execute(text("select id from operadores where email = 'suporte-teste@teste.com'")).scalar()
+        if i is None:
+            i = s.execute(text("insert into operadores (nome, email, senha_hash, criado_em) "
+                               "values ('Suporte Teste', 'suporte-teste@teste.com', 'x', now()) returning id")).scalar_one()
+    return i
 
 
 class Pessoa:

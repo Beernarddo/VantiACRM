@@ -28,6 +28,7 @@ from vantia.modelos import (
     Lead,
     LeadStatus,
     Oportunidade,
+    OportunidadeAprovacao,
     OportunidadeCategoria,
     OportunidadeStatus,
     Organizacao,
@@ -116,6 +117,11 @@ def validar(r: OportunidadeReq) -> None:
     max_tam(r.tipo, 30, "Tipo muito longo.")
     dinheiro(r.mensalidade, "A mensalidade não pode ser negativa.", "Mensalidade inválida.")
     dinheiro(r.instalacao, "A instalação não pode ser negativa.", "Instalação inválida.")
+
+
+def _pct(v: Decimal) -> str:
+    """ "12,5%": percentual sem zeros à direita, com vírgula."""
+    return format(v.normalize(), "f").replace(".", ",") + "%"
 
 
 def reais(v: Decimal) -> str:
@@ -509,6 +515,15 @@ def categoria(id_: int, categoria_: OportunidadeCategoria | None) -> dict:
 def ganhar(id_: int) -> dict:
     o = buscar(id_)
     _exigir_aberta(o)
+    # Desconto acima do limite só vale depois de aprovado: sem isso, fechar a venda contornava a alçada.
+    if o.aprovacao_status == OportunidadeAprovacao.PENDENTE:
+        raise conflito("Falta a aprovação do desconto"
+                       + ("" if o.aprovacao_desconto is None else f" de {_pct(o.aprovacao_desconto)}")
+                       + ": a venda só pode ser marcada como ganha depois que o gestor aprovar.")
+    if o.aprovacao_status == OportunidadeAprovacao.RECUSADA:
+        raise conflito("O desconto desta proposta foi recusado"
+                       + ("" if o.aprovacao_obs is None else f" ({o.aprovacao_obs})")
+                       + ". Ajuste os itens da proposta antes de marcar a venda como ganha.")
     o.status = Status.GANHA
     o.fechada_em = agora()
     o.motivo_perda = None

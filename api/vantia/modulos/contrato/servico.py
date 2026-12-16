@@ -1,8 +1,9 @@
 """Contratos do cliente: o que cada organização TEM contratado (produto, valor mensal, prazo, renovação).
 
-Acesso: o mesmo do pós-venda da ficha (organizacao.servico.pode_editar_pos_venda): gestão, o responsável
-pelo cliente, ou qualquer um quando o cliente ainda não tem responsável. Quem não pode mexer também não
-vê os contratos (valores do cliente de outro vendedor não aparecem para ele).
+Acesso: o mesmo do cadastro e do pós-venda da ficha (organizacao/permissao.py): o responsável pelo
+cliente, a gestão dele (administrador, gestor sem time, ou o gestor do time do responsável) ou qualquer
+um quando o cliente ainda não tem responsável. Quem não pode mexer também não vê os contratos (valores
+do cliente de outro vendedor, ou de outro time, não aparecem para ele).
 
 `valor_mensal` é o valor mensal TOTAL do contrato (a quantidade é informativa, não multiplica).
 """
@@ -16,8 +17,8 @@ from sqlalchemy import func, select, update
 
 from vantia.modelos import Contrato, ContratoStatus, Faturamento, Organizacao, Produto
 from vantia.modulos.auditoria.servico import anotar
+from vantia.modulos.organizacao import permissao
 from vantia.modulos.organizacao import servico as organizacoes
-from vantia.nucleo.acesso import eu, ve_tudo
 from vantia.nucleo.comum import Req, exigir, hoje, max_tam, texto
 from vantia.nucleo.db import db
 from vantia.nucleo.erros import NegocioException, conflito, invalido
@@ -26,7 +27,7 @@ from vantia.nucleo.eventos import publicar
 Status = ContratoStatus
 # Vence em até tantos dias: a tela destaca em vermelho (hora de procurar o cliente para renovar).
 DIAS_DE_ALERTA = 60
-_SEM_ACESSO = "Só o responsável pelo cliente ou um gestor mexe nos contratos."
+_SEM_ACESSO = "Só o responsável pelo cliente ou o gestor dele mexe nos contratos."
 
 
 class ContratoReq(Req):
@@ -134,8 +135,8 @@ def _cliente(id_: int | None) -> Organizacao:
 
 
 def pode_mexer(o: Organizacao) -> bool:
-    """A mesma regra do pós-venda da ficha: gestão, o responsável, ou cliente ainda sem responsável."""
-    return organizacoes.pode_editar_pos_venda(o)
+    """A mesma regra do cadastro: o responsável, a gestão dele, ou cliente ainda sem responsável."""
+    return permissao.pode_editar(o)
 
 
 def _exigir_acesso(o: Organizacao) -> None:
@@ -186,10 +187,9 @@ def resumir_na_carteira(itens: list[dict]) -> None:
         select(Contrato.organizacao_id, func.count(), func.coalesce(func.sum(Contrato.valor_mensal), 0))
         .where(Contrato.organizacao_id.in_(ids), Contrato.status == Status.ATIVO)
         .group_by(Contrato.organizacao_id))}
-    tudo, meu_id = ve_tudo(), eu().id
     for i in itens:
         responsavel_id = None if i.get("responsavel") is None else i["responsavel"]["id"]
-        if tudo or responsavel_id is None or responsavel_id == meu_id:
+        if permissao.pode_por_responsavel(responsavel_id):
             i["contratosAtivos"], i["valorMensalContratos"] = totais.get(i["id"], (0, Decimal(0)))
         else:
             i["contratosAtivos"] = i["valorMensalContratos"] = None

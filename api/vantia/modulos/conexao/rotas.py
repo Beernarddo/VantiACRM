@@ -42,12 +42,12 @@ def campos():
     return servico.campos_dos_destinos()
 
 
-@r.post("", status=201)
+@r.post("", status=201, sem_suporte="criar conexões com outros sistemas")
 def criar(req: ConexaoReq):
     return servico.criar(req.model_dump())
 
 
-@r.put("/{id}")
+@r.put("/{id}", sem_suporte="mudar o endereço ou a credencial de conexões")
 def atualizar(id: int, req: ConexaoReq):
     return servico.atualizar(id, req.model_dump())
 

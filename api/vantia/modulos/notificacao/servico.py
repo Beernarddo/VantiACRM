@@ -125,6 +125,8 @@ def minhas() -> dict:
     aprovacoes = _aprovacoes()
     mensagens = _mensagens()
     # Na frente vêm as mensagens, depois as aprovações, depois o resto.
+    # O sino só avisa coisas do sistema do cliente: o acesso do suporte da Vantia fica em
+    # Configurações > Auditoria e no e-mail ao administrador, não aqui.
     itens = mensagens + aprovacoes + itens
     total = total_atrasadas + total_hoje + len(novos) + len(aprovacoes) + len(mensagens)
     # "Fora da periodicidade" saiu do produto; o campo continua na resposta (sempre 0) porque a tela lê.

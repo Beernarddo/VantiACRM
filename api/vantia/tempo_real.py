@@ -11,8 +11,16 @@ Protocolo (mensagens em JSON):
 
 - O token vai na primeira mensagem (não no endereço) para não ficar em registro de acesso de proxy.
 - "eventos" aceita curinga; vazio ou ausente = todos. "desde" reenvia o que se perdeu (até 500).
-- Cada pessoa só recebe o que pode ver: vendedor, só eventos do que é dele; gestor com equipe, os
-  da equipe; administrador e chave de API, todos da empresa. Eventos pessoais só vão para os donos.
+- Cada pessoa só recebe o que pode ver (a regra está em `Conexao.pode_receber`): vendedor, só eventos
+  do que é dele; gestor com equipe, os da equipe; administrador e chave de API, todos da empresa.
+  Evento SEM responsável só vai para a gestão (administrador e gestor sem time), a não ser os tipos
+  listados em BASE_COMUM / FILA_DA_GESTAO / SEM_DONO_PARA_QUEM_ATENDE, que seguem a mesma regra da
+  API. Eventos pessoais só vão para os donos.
+- Sessão que deixa de valer cai na hora: o banco avisa (canal `vantia_sessoes`, gatilhos da migração
+  V38) quando um usuário é desativado, muda de papel/time/senha ou a empresa é suspensa, e todas as
+  conexões daquela empresa são conferidas de novo. Além disso, cada conexão é conferida a cada minuto.
+- Limites: no máximo MAX_POR_USUARIO conexões por pessoa (ou por chave de API) e MAX_POR_EMPRESA por
+  empresa; mensagens do cliente com mais de MAX_MENSAGEM caracteres encerram a conexão.
 - Com várias réplicas da API, cada uma ouve o banco (LISTEN) e entrega aos seus próprios clientes.
 """
 from __future__ import annotations
@@ -32,14 +40,32 @@ from vantia.config import config, dsn_psycopg
 from vantia.nucleo import acesso
 from vantia.nucleo.acesso import UsuarioLogado
 from vantia.nucleo.erros import NegocioException
+from vantia.nucleo import rotas as _rotas
 from vantia.nucleo.eventos import CANAL, casa, como_envelope
 from vantia.nucleo.rotas import PREFIXO_CHAVE, autenticar, para_json
 
 log = logging.getLogger("vantia.tempo_real")
 router = APIRouter()
 
-REVALIDAR_A_CADA = 300  # segundos: desativar alguém corta o WebSocket em até 5 minutos
+# Rede de segurança: o normal é o banco avisar na hora (CANAL_SESSOES); se o aviso se perder, a sessão
+# desativada cai em até um minuto.
+REVALIDAR_A_CADA = 60
 MAX_REENVIO = 500
+MAX_POR_USUARIO = 12     # abas/aparelhos da mesma pessoa (ou conexões da mesma chave de API)
+MAX_POR_EMPRESA = 600
+MAX_MENSAGEM = 8192      # caracteres de uma mensagem do cliente (entrar, assinar, ping)
+# Canal em que o banco avisa "as sessões desta empresa mudaram" (payload = id da empresa). Ver V38.
+CANAL_SESSOES = "vantia_sessoes"
+
+# Clientes e contatos são a base comum da empresa: a API mostra a todos, o tempo real também. Os
+# eventos desses tipos só levam o que qualquer pessoa da empresa já vê na lista (nome, CNPJ, situação,
+# telefone do contato): nada de valores.
+BASE_COMUM = ("organizacao.", "contato.")
+# Lead sem responsável é a fila da gestão: todo gestor (com ou sem time) vê a fila pela API.
+FILA_DA_GESTAO = ("lead.",)
+# Conversa de cliente ainda sem dono aparece para todos em Conversas (alguém precisa atender):
+# a mesma regra de canal.servico._visiveis.
+SEM_DONO_PARA_QUEM_ATENDE = ("mensagem.",)
 
 
 @dataclass(eq=False)
@@ -51,20 +77,37 @@ class Conexao:
     validado_em: float = field(default_factory=time.time)
 
     def pode_receber(self, ev: dict) -> bool:
-        if not casa(ev["tipo"], self.padroes):
+        """A REGRA de quem recebe o quê. Na dúvida, não entrega: evento sem responsável é da gestão."""
+        tipo = ev["tipo"]
+        if not casa(tipo, self.padroes):
             return False
         u = self.usuario
         if ev["usuarios"] is not None:
             # Evento pessoal: só para os donos. Integrações não recebem conversa interna.
             return not u.integracao and u.id in ev["usuarios"]
-        if ev["responsavel_id"] is None and ev["tipo"].startswith("lead.") and u.papel == acesso.VENDEDOR and not u.integracao:
-            # Lead sem responsável é a fila da gestão: vendedor não vê, nem em tempo real.
-            return False
-        if u.integracao or u.papel == acesso.ADMIN or ev["responsavel_id"] is None:
+        if u.integracao or u.papel == acesso.ADMIN:
             return True
-        if u.papel == acesso.GESTOR:
-            return u.equipe is None or ev["responsavel_id"] in u.equipe
-        return ev["responsavel_id"] == u.id
+        if tipo.startswith(BASE_COMUM):
+            return True
+        gestor = u.papel == acesso.GESTOR
+        dono = ev["responsavel_id"]
+        if dono is None:
+            # Sem dono: contrato/faturamento de cliente sem responsável, usuario.*, teste.ping, pedido de
+            # loja sem oportunidade... Nada disso vai para vendedor nem para gestor de um time só.
+            if tipo.startswith(SEM_DONO_PARA_QUEM_ATENDE):
+                return True
+            if gestor and tipo.startswith(FILA_DA_GESTAO):
+                return True
+            return gestor and u.equipe is None
+        if gestor:
+            return u.equipe is None or dono in u.equipe
+        return dono == u.id
+
+    @property
+    def dono(self) -> tuple:
+        """Quem conta para o limite de conexões: a pessoa, ou a chave de API."""
+        u = self.usuario
+        return ("chave", u.chave_api_id) if u.integracao else ("usuario", u.id)
 
 
 _conexoes: dict[int, set[Conexao]] = {}
@@ -78,12 +121,69 @@ def _caminho_do_token(token: str) -> str:
     return "/api/integracao/ws" if token.startswith(PREFIXO_CHAVE) else "/ws"
 
 
+class _Leitor:
+    """Uma conexão só para ler os eventos (antes abria uma por evento). É do laço de eventos em que foi
+    criada: se o laço mudar (testes) ou a conexão cair, abre outra."""
+
+    def __init__(self) -> None:
+        self.laco = asyncio.get_running_loop()
+        self.trava = asyncio.Lock()
+        self.con: psycopg.AsyncConnection | None = None
+
+    async def buscar(self, sql: str, params: tuple) -> list[dict]:
+        async with self.trava:
+            for tentativa in (1, 2):
+                try:
+                    if self.con is None or self.con.closed:
+                        self.con = await psycopg.AsyncConnection.connect(_dsn(), row_factory=dict_row, autocommit=True)
+                    # Lê como SISTEMA só dentro desta transação (a entrega filtra por conexão).
+                    async with self.con.transaction():
+                        await self.con.execute("select set_config('vantia.empresa', '0', true)")
+                        cur = await self.con.execute(sql, params)
+                        return await cur.fetchall()
+                except psycopg.OperationalError:
+                    await self.fechar()
+                    if tentativa == 2:
+                        raise
+        return []
+
+    async def fechar(self) -> None:
+        con, self.con = self.con, None
+        if con is not None:
+            try:
+                await con.close()
+            except Exception:  # noqa: BLE001  já estava morta
+                pass
+
+
+_leitor: _Leitor | None = None
+
+
 async def _buscar(sql: str, params: tuple) -> list[dict]:
     """Lê eventos como SISTEMA (a entrega filtra por conexão)."""
-    async with await psycopg.AsyncConnection.connect(_dsn(), row_factory=dict_row) as con:
-        await con.execute("select set_config('vantia.empresa', '0', true)")
-        cur = await con.execute(sql, params)
-        return await cur.fetchall()
+    global _leitor
+    if _leitor is None or _leitor.laco is not asyncio.get_running_loop():
+        _leitor = _Leitor()
+    return await _leitor.buscar(sql, params)
+
+
+def _tirar(c: Conexao) -> None:
+    grupo = _conexoes.get(c.usuario.empresa_id)
+    if grupo is not None:
+        grupo.discard(c)
+        if not grupo:
+            _conexoes.pop(c.usuario.empresa_id, None)
+
+
+def _autenticar(token: str) -> UsuarioLogado:
+    """Sessão (ou chave de API) válida agora, no banco, e com o plano que libera a integração."""
+    caminho = _caminho_do_token(token)
+    u = autenticar(token, caminho)
+    # A mesma trava de plano das rotas: chave de API só ouve eventos se o plano tem "API e planilhas".
+    trava = _rotas._trava_de_modulo
+    if trava is not None:
+        trava(caminho, u)
+    return u
 
 
 async def _enviar(c: Conexao, msg: dict) -> None:
@@ -94,11 +194,20 @@ async def _enviar(c: Conexao, msg: dict) -> None:
 
 
 async def _revalidar(c: Conexao) -> bool:
+    """Confere a sessão no banco de novo (pega também mudança de papel e de time). Se não vale mais,
+    avisa, fecha e tira da lista na hora (nenhum evento a mais chega a ela)."""
     try:
-        c.usuario = await to_thread.run_sync(autenticar, c.token, _caminho_do_token(c.token))
+        novo = await to_thread.run_sync(_autenticar, c.token)
+        if novo.empresa_id != c.usuario.empresa_id:
+            raise NegocioException(401, "Sessão inválida.")
+        c.usuario = novo
         c.validado_em = time.time()
         return True
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        if not isinstance(e, NegocioException):
+            # Banco fora do ar não é "sessão inválida", mas na dúvida a conexão cai (o cliente reconecta).
+            log.warning("Tempo real: não deu para conferir a sessão (%s); conexão encerrada", type(e).__name__)
+        _tirar(c)
         await _enviar(c, {"tipo": "erro", "erro": "Sessão encerrada. Entre de novo."})
         try:
             await c.ws.close(code=4401)
@@ -115,14 +224,30 @@ async def _distribuir(ev: dict) -> None:
             await _enviar(c, {"tipo": "evento", **como_envelope(ev)})
 
 
+async def _revalidar_empresa(empresa_id: int) -> None:
+    """O banco avisou que algo de sessão mudou nesta empresa (usuário desativado, papel, time, senha,
+    conta suspensa ou reativada): confere agora cada conexão dela. Quem perdeu o acesso cai aqui."""
+    for c in list(_conexoes.get(empresa_id, ())):
+        await _revalidar(c)
+
+
 async def ouvir_banco() -> None:
     """Tarefa de fundo: escuta o NOTIFY do PostgreSQL e distribui. Reconecta sozinha se o banco cair."""
     while True:
         try:
             async with await psycopg.AsyncConnection.connect(_dsn(), autocommit=True) as con:
                 await con.execute(f"listen {CANAL}")
+                await con.execute(f"listen {CANAL_SESSOES}")
                 log.info("Tempo real: ouvindo o banco")
                 async for aviso in con.notifies():
+                    if aviso.channel == CANAL_SESSOES:
+                        try:
+                            await _revalidar_empresa(int(aviso.payload))
+                        except ValueError:
+                            pass
+                        except Exception:  # noqa: BLE001  uma conexão com problema não para o laço
+                            log.exception("Tempo real: falha ao conferir as sessões da empresa %s", aviso.payload)
+                        continue
                     try:
                         eid, empresa = (int(x) for x in aviso.payload.split(":"))
                     except ValueError:
@@ -145,7 +270,10 @@ async def ws(websocket: WebSocket):
     c: Conexao | None = None
     try:
         try:
-            primeira = json.loads(await asyncio.wait_for(websocket.receive_text(), timeout=15))
+            bruto = await asyncio.wait_for(websocket.receive_text(), timeout=15)
+            primeira = json.loads(bruto) if len(bruto) <= MAX_MENSAGEM else None
+            if not isinstance(primeira, dict):
+                raise ValueError
         except (asyncio.TimeoutError, ValueError):
             await websocket.send_text('{"tipo":"erro","erro":"Mande {\\"tipo\\":\\"entrar\\",\\"token\\":...} ao conectar."}')
             await websocket.close(code=4400)
@@ -154,13 +282,21 @@ async def ws(websocket: WebSocket):
         try:
             if primeira.get("tipo") != "entrar":
                 raise NegocioException(401, "Entre na sua conta para continuar.")
-            usuario = await to_thread.run_sync(autenticar, token, _caminho_do_token(token))
+            usuario = await to_thread.run_sync(_autenticar, token)
         except NegocioException as e:
             await websocket.send_text(para_json({"tipo": "erro", "erro": e.mensagem}).decode())
             await websocket.close(code=4401)
             return
-        c = Conexao(websocket, usuario, token, [str(p) for p in (primeira.get("eventos") or [])][:50])
-        _conexoes.setdefault(usuario.empresa_id, set()).add(c)
+        nova = Conexao(websocket, usuario, token, _padroes(primeira.get("eventos")))
+        grupo = _conexoes.setdefault(usuario.empresa_id, set())
+        if len(grupo) >= MAX_POR_EMPRESA or sum(1 for x in grupo if x.dono == nova.dono) >= MAX_POR_USUARIO:
+            if not grupo:
+                _conexoes.pop(usuario.empresa_id, None)
+            await websocket.send_text('{"tipo":"erro","erro":"Conexões demais abertas ao mesmo tempo. Feche as que não usa."}')
+            await websocket.close(code=4429)
+            return
+        c = nova
+        grupo.add(c)
 
         ultimo = await _buscar("select coalesce(max(id), 0) as m from eventos where empresa_id = %s", (usuario.empresa_id,))
         await _enviar(c, {"tipo": "pronto", "empresaId": usuario.empresa_id,
@@ -174,16 +310,23 @@ async def ws(websocket: WebSocket):
                     await _enviar(c, {"tipo": "evento", **como_envelope(ev)})
 
         while True:
+            bruto = await websocket.receive_text()
+            if len(bruto) > MAX_MENSAGEM:
+                await _enviar(c, {"tipo": "erro", "erro": "Mensagem grande demais."})
+                await websocket.close(code=4400)
+                return
             try:
-                msg = json.loads(await websocket.receive_text())
+                msg = json.loads(bruto)
             except ValueError:
+                continue
+            if not isinstance(msg, dict):
                 continue
             if msg.get("tipo") == "ping":
                 if time.time() - c.validado_em > REVALIDAR_A_CADA and not await _revalidar(c):
                     return
                 await _enviar(c, {"tipo": "pong"})
             elif msg.get("tipo") == "assinar":
-                c.padroes = [str(p) for p in (msg.get("eventos") or [])][:50]
+                c.padroes = _padroes(msg.get("eventos"))
                 await _enviar(c, {"tipo": "assinado", "eventos": c.padroes})
     except WebSocketDisconnect:
         pass
@@ -191,11 +334,12 @@ async def ws(websocket: WebSocket):
         log.exception("Tempo real: erro numa conexão")
     finally:
         if c is not None:
-            grupo = _conexoes.get(c.usuario.empresa_id)
-            if grupo is not None:
-                grupo.discard(c)
-                if not grupo:
-                    _conexoes.pop(c.usuario.empresa_id, None)
+            _tirar(c)
+
+
+def _padroes(eventos) -> list[str]:
+    """Filtro pedido pelo cliente: até 50 padrões curtos."""
+    return [str(p)[:80] for p in eventos][:50] if isinstance(eventos, list) else []
 
 
 def conectados() -> int:

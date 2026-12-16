@@ -1,7 +1,7 @@
 <!-- Minha conta (#/conta): dados do operador logado e a troca de senha (obrigatória com senha provisória). -->
 <script setup>
 import { reactive } from 'vue';
-import { get, put } from '../api.js';
+import { get, guardar, put } from '../api.js';
 import { estado } from '../estado.js';
 import { aviso } from '../../util/aviso.js';
 import Formulario from '../../componentes/Formulario.vue';
@@ -10,9 +10,14 @@ estado.eu = await get('/eu');
 const f = reactive({ atual: '', nova: '' });
 
 async function trocar() {
-    await put('/eu/senha', { atual: f.atual, nova: f.nova });
+    const eraProvisoria = estado.eu.trocarSenha;
+    // Trocar a senha encerra as outras sessões; esta continua com o token novo que o servidor devolve.
+    const r = await put('/eu/senha', { atual: f.atual, nova: f.nova });
+    if (r?.token) guardar(r.token);
     f.atual = f.nova = '';
-    aviso('Senha trocada.');
+    aviso('Senha trocada. As outras sessões do Console foram encerradas.');
+    // Saiu da senha provisória: agora o resto do Console abre (os módulos não tinham sido carregados).
+    if (eraProvisoria) estado.modulos = await get('/modulos');
     estado.eu = await get('/eu');
 }
 </script>

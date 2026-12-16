@@ -7,15 +7,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Config(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="VANTIA_", extra="ignore")
 
-    # Banco. A API usa o papel "vantia_app" (sem poder de dono: o isolamento por empresa do
-    # PostgreSQL vale para ele). As migrações usam o papel dono (db_url_admin).
+    # Banco. A API e o trabalhador usam o papel "vantia_app" (sem poder de dono: o isolamento por
+    # empresa do PostgreSQL vale para ele) e NÃO recebem a senha do dono. Só as migrações
+    # (`python -m vantia.migrar`, o serviço "migrar" do docker-compose) e os testes usam o dono
+    # (db_url_admin / VANTIA_DB_ADMIN_SENHA).
     # Informe as partes (o normal, no Docker) ou a URL inteira em VANTIA_DB_URL / VANTIA_DB_URL_ADMIN.
     db_host: str = "db"
     db_porta: int = 5432
     db_nome: str = "vantia"
     db_admin_usuario: str = "vantia"
-    db_admin_senha: str = "vantia"
-    db_app_senha: str = "vantia_app"
+    db_admin_senha: str = ""
+    db_app_senha: str = ""
     db_url: str = ""
     db_url_admin: str = ""
     db_pool: int = 10
@@ -28,6 +30,13 @@ class Config(BaseSettings):
     url_publica: str = "http://localhost:8091"
     # Origens extras liberadas para chamar a API pelo navegador (separadas por vírgula). Vazio = só a própria.
     cors_origens: str = ""
+    # VANTIA_DOCS=1 abre /api/docs e /api/openapi.json (o mapa de todas as rotas). Fechado por padrão.
+    # (Texto, e não booleano, porque o docker-compose entrega a variável vazia quando ela não existe.)
+    docs: str = ""
+
+    @property
+    def docs_abertos(self) -> bool:
+        return self.docs.strip().lower() in ("1", "true", "sim")
 
     plataforma_admins: str = ""
     plano_cadastro: str = "Completo"
@@ -62,15 +71,57 @@ def dsn_psycopg() -> str:
     return make_conninfo(host=u.host, port=u.port or 5432, dbname=u.database, user=u.username, password=u.password)
 
 
+# Valores que já apareceram no .env.example, em tutoriais ou que são o nome do próprio sistema: quem
+# sobe com um deles está com segredo público. A comparação ignora maiúsculas.
+_PROIBIDOS = {
+    "troque-esta-senha", "troque-esta-outra-senha",
+    "troque-por-um-segredo-aleatorio-com-pelo-menos-32-caracteres", "troque-por-outro-segredo-aleatorio",
+    "vantia", "vantia_app", "vantia-crm", "postgres", "senha", "password", "secret", "segredo", "changeme", "admin",
+}
+_TRECHOS_PROIBIDOS = ("troque", "changeme", "change-me", "change_me", "seu-segredo", "sua-senha", "exemplo", "example")
+_COMO_GERAR = 'Gere um com: docker run --rm python:3.13-slim python -c "import secrets; print(secrets.token_urlsafe(48))"'
+
+
+def _exigir_segredo(nome: str, valor: str, minimo: int) -> None:
+    """Recusa segredo curto, de exemplo ou adivinhável. A API não sobe com um deles."""
+    v = valor.strip().lower()
+    if len(valor.encode()) < minimo:
+        raise RuntimeError(f"{nome} precisa ter pelo menos {minimo} caracteres. {_COMO_GERAR}")
+    if v in _PROIBIDOS or any(t in v for t in _TRECHOS_PROIBIDOS):
+        raise RuntimeError(f"{nome} está com o valor de exemplo (ou um valor conhecido). Troque por um segredo seu. {_COMO_GERAR}")
+    if len(set(valor)) < 8:
+        raise RuntimeError(f"{nome} é fraco demais (poucos caracteres diferentes). {_COMO_GERAR}")
+
+
+def _exigir_senha_do_banco(nome: str, valor: str) -> None:
+    v = valor.strip().lower()
+    if len(valor) < 12 or v in _PROIBIDOS or any(t in v for t in _TRECHOS_PROIBIDOS):
+        raise RuntimeError(f"{nome} precisa ser uma senha sua, com pelo menos 12 caracteres (não o valor de exemplo).")
+
+
 @lru_cache
 def config() -> Config:
     c = Config()
     if not c.db_url:
+        if not c.db_app_senha:
+            raise RuntimeError("Defina VANTIA_DB_APP_SENHA (senha do papel vantia_app, o que a API usa no banco).")
+        _exigir_senha_do_banco("VANTIA_DB_APP_SENHA", c.db_app_senha)
         c.db_url = _url(c, "vantia_app", c.db_app_senha)
-    if not c.db_url_admin:
+    if not c.db_url_admin and c.db_admin_senha:
+        # Só existe onde a senha do dono foi entregue: no serviço "migrar" e nos testes.
+        _exigir_senha_do_banco("VANTIA_DB_ADMIN_SENHA", c.db_admin_senha)
         c.db_url_admin = _url(c, c.db_admin_usuario, c.db_admin_senha)
-    if len(c.jwt_secret.encode()) < 32:
-        raise RuntimeError("VANTIA_JWT_SECRET precisa ter pelo menos 32 caracteres")
-    if len(c.cofre_chave) < 16:
-        raise RuntimeError("VANTIA_COFRE_CHAVE precisa ter pelo menos 16 caracteres")
+    _exigir_segredo("VANTIA_JWT_SECRET", c.jwt_secret, 32)
+    _exigir_segredo("VANTIA_COFRE_CHAVE", c.cofre_chave, 16)
+    if c.jwt_secret == c.cofre_chave:
+        raise RuntimeError("VANTIA_JWT_SECRET e VANTIA_COFRE_CHAVE não podem ser iguais: gere um segredo para cada.")
     return c
+
+
+def url_do_dono() -> str:
+    """Conexão do DONO do banco, para as migrações. A API e o trabalhador não têm (nem precisam)."""
+    u = config().db_url_admin
+    if not u:
+        raise RuntimeError("Falta a senha do dono do banco (VANTIA_DB_ADMIN_SENHA). Ela só é entregue ao serviço "
+                           '"migrar" do docker-compose; a API e o trabalhador rodam sem ela.')
+    return u

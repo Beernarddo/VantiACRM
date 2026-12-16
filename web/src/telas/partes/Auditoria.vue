@@ -1,4 +1,4 @@
-<!-- Configurações > Auditoria (#/configuracoes/auditoria, suporte Vantia): quem fez o quê na conta (logins, senhas,
+<!-- Configurações > Auditoria (#/configuracoes/auditoria, administrador e suporte Vantia): quem fez o quê na conta (logins, senhas,
      usuários, exclusões, configurações, acesso do suporte da Vantia). (de telas/auditoria.js) -->
 <script>
 // Filtros aplicados: continuam valendo quando a pessoa sai da aba e volta.
@@ -14,7 +14,7 @@ import Formulario from '../../componentes/Formulario.vue';
 
 defineProps({ params: { type: Array, default: () => [] } });
 
-const ALERTAS = ['LOGIN_FALHOU', 'LOGIN_2FA_FALHOU', 'EXCLUSAO', 'VANTIA_ACESSO', '2FA_DESATIVADA'];
+const ALERTAS = ['LOGIN_FALHOU', 'LOGIN_RECUSADO', 'LOGIN_2FA_FALHOU', 'EXCLUSAO', 'VANTIA_ACESSO', '2FA_DESATIVADA'];
 const alerta = a => ALERTAS.includes(a);
 
 function buscar() {
@@ -57,7 +57,7 @@ async function pagina(passo) {
     <div class="cartao">
         <h2>Auditoria</h2>
         <p class="suave pequeno">Registro de quem fez o quê na conta: entradas, senhas erradas, usuários, exclusões, configurações e
-            acesso do suporte da Vantia. Ninguém consegue apagar estes registros.</p>
+            cada acesso do suporte da Vantia (o que o suporte faz aparece como "suporte Vantia: nome"). Ninguém consegue apagar estes registros.</p>
         <Formulario :acao="filtrar" sem-caixa class="filtros-linha" data-filtro>
             <select v-model="f.acao" name="acao" aria-label="Ação"><option value="">Todas as ações</option>
                 <option v-for="(n, k) in acoes" :key="k" :value="k">{{ n }}</option></select>

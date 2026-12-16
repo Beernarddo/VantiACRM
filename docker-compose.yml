@@ -1,18 +1,26 @@
 # Vantia CRM: `docker compose up -d --build` sobe tudo. Abra http://localhost:8091 (ou a porta de VANTIA_PORTA).
 # As senhas e segredos vêm do arquivo .env (copie de .env.example e troque os valores).
+#
+# Quem tem qual senha do banco (auditoria de 07/12/2026):
+# - "migrar" roda as migrações com a senha do DONO do banco e termina. É o único serviço do sistema com ela
+#   (além do próprio banco e do "backup", que não têm código da aplicação).
+# - "api" e "trabalhador" só sobem depois que "migrar" termina bem e só conhecem a senha do papel
+#   vantia_app, para quem vale o isolamento por empresa do PostgreSQL.
+# Os testes usam o serviço "migrar" (precisam do dono para recriar o banco de teste):
+#   docker compose run --rm --no-deps -e VANTIA_DB_NOME=vantia_teste migrar pytest -q
 name: vantia
 
 x-api-ambiente: &api-ambiente
   TZ: America/Sao_Paulo
   VANTIA_DB_HOST: db
   VANTIA_DB_NOME: vantia
-  VANTIA_DB_ADMIN_USUARIO: vantia
-  VANTIA_DB_ADMIN_SENHA: ${VANTIA_DB_SENHA:?defina VANTIA_DB_SENHA no .env}
   VANTIA_DB_APP_SENHA: ${VANTIA_DB_APP_SENHA:?defina VANTIA_DB_APP_SENHA no .env}
   VANTIA_JWT_SECRET: ${VANTIA_JWT_SECRET:?defina VANTIA_JWT_SECRET no .env}
   VANTIA_COFRE_CHAVE: ${VANTIA_COFRE_CHAVE:?defina VANTIA_COFRE_CHAVE no .env}
   VANTIA_URL_PUBLICA: ${VANTIA_URL_PUBLICA:-http://localhost:8091}
   VANTIA_CORS_ORIGENS: ${VANTIA_CORS_ORIGENS:-}
+  # "1" abre /api/docs e /api/openapi.json (fechados por padrão).
+  VANTIA_DOCS: ${VANTIA_DOCS:-}
   VANTIA_PLATAFORMA_ADMINS: ${VANTIA_PLATAFORMA_ADMINS:-}
   VANTIA_TESTE_DIAS: ${VANTIA_TESTE_DIAS:-14}
   VANTIA_EMAIL_REMETENTE: ${VANTIA_EMAIL_REMETENTE:-nao-responda@vantia.tech}
@@ -24,11 +32,27 @@ x-api-ambiente: &api-ambiente
   VANTIA_CONSOLE_SENHA_INICIAL: ${VANTIA_CONSOLE_SENHA_INICIAL:-}
   VANTIA_LIMITE_TENTATIVAS: ${VANTIA_LIMITE_TENTATIVAS:-true}
   VANTIA_CONSOLE_EXIGIR_2FA: ${VANTIA_CONSOLE_EXIGIR_2FA:-true}
+  # IP de quem chama (auditoria e limites por IP): ver vantia/nucleo/acesso.py e .env.example.
+  VANTIA_PROXIES_CONFIAVEIS: ${VANTIA_PROXIES_CONFIAVEIS:-}
+  VANTIA_PROXY_SALTOS: ${VANTIA_PROXY_SALTOS:-1}
+  VANTIA_DEV_MOSTRAR_LINKS: ${VANTIA_DEV_MOSTRAR_LINKS:-}
+  VANTIA_BCRYPT_CUSTO: ${VANTIA_BCRYPT_CUSTO:-12}
+  VANTIA_PUSH_SERVICOS: ${VANTIA_PUSH_SERVICOS:-}
+  VANTIA_EMAIL_NO_LOG: ${VANTIA_EMAIL_NO_LOG:-}
+
+# Processos da aplicação: sem privilégios do sistema e sem como ganhar (rodam como usuário comum, uid 10001).
+x-sem-privilegios: &sem-privilegios
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       TZ: America/Sao_Paulo
       POSTGRES_DB: vantia
@@ -42,13 +66,30 @@ services:
       timeout: 3s
       retries: 20
 
+  # Aplica as migrações pendentes e termina. Único serviço da aplicação com a senha do dono do banco.
+  migrar:
+    build: ./api
+    restart: "no"
+    command: ["python", "-m", "vantia.migrar"]
+    <<: *sem-privilegios
+    environment:
+      <<: *api-ambiente
+      VANTIA_DB_ADMIN_USUARIO: vantia
+      VANTIA_DB_ADMIN_SENHA: ${VANTIA_DB_SENHA:?defina VANTIA_DB_SENHA no .env}
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build: ./api
     restart: unless-stopped
+    <<: *sem-privilegios
     environment: *api-ambiente
     depends_on:
       db:
         condition: service_healthy
+      migrar:
+        condition: service_completed_successfully
     volumes:
       - arquivos:/dados/arquivos
     healthcheck:
@@ -62,21 +103,77 @@ services:
     build: ./api
     restart: unless-stopped
     command: ["python", "-m", "vantia.trabalhador"]
+    <<: *sem-privilegios
     environment: *api-ambiente
     depends_on:
-      api:
-        condition: service_healthy   # a API aplica as migrações antes de ficar saudável
+      db:
+        condition: service_healthy
+      migrar:
+        condition: service_completed_successfully
     volumes:
       - arquivos:/dados/arquivos
 
   web:
     build: ./web
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # O nginx abre a porta 80 como root e passa a atender como o usuário "nginx": só precisa disto.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
     depends_on:
       api:
         condition: service_healthy
     ports:
       - "${VANTIA_PORTA:-8091}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/favicon.svg"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+
+  # Cópia de segurança do banco: um pg_dump por dia na pasta ./backups (ou VANTIA_BACKUP_PASTA), guardando
+  # os últimos VANTIA_BACKUP_DIAS dias (só apaga os arquivos "vantia-auto-*.dump" que ele mesmo criou).
+  # A pasta fica NESTA máquina: copie para outro lugar (outro servidor, nuvem) com a rotina que preferir.
+  # Restaurar: ver README ("Cópia de segurança").
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: America/Sao_Paulo
+      PGHOST: db
+      PGDATABASE: vantia
+      PGUSER: vantia
+      PGPASSWORD: ${VANTIA_DB_SENHA:?defina VANTIA_DB_SENHA no .env}
+      VANTIA_BACKUP_DIAS: ${VANTIA_BACKUP_DIAS:-14}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ${VANTIA_BACKUP_PASTA:-./backups}:/backups
+    entrypoint: ["sh", "-c"]
+    # Grava primeiro num arquivo provisório (sempre o mesmo, sobrescrito a cada vez) e só dá o nome
+    # definitivo se o pg_dump terminou bem: um backup pela metade nunca fica com cara de backup bom.
+    command:
+      - |
+        while true; do
+          arq="/backups/vantia-auto-$$(date +%Y%m%d-%H%M).dump"
+          if pg_dump -Fc -f /backups/.vantia-auto.parcial && mv /backups/.vantia-auto.parcial "$$arq"; then
+            echo "Backup gravado: $$arq"
+          else
+            echo "BACKUP FALHOU em $$(date)"
+          fi
+          find /backups -maxdepth 1 -type f -name 'vantia-auto-*.dump' -mtime "+$$VANTIA_BACKUP_DIAS" -delete
+          sleep 86400
+        done
 
 volumes:
   banco:

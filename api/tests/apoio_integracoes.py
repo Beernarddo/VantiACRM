@@ -16,8 +16,8 @@ def precisa_de(cliente, *prefixos: str) -> None:
 
 
 def nova_chave(conta, nome: str = "Meu outro CRM") -> str:
-    """Cria uma chave de API (pela sessão de suporte) e devolve o segredo."""
-    r = conta.suporte().post("/api/chaves", {"nome": nome})
+    """Cria uma chave de API (pelo administrador: a sessão de suporte não cria chave) e devolve o segredo."""
+    r = conta.post("/api/chaves", {"nome": nome})
     assert r.status_code == 201, r.text
     return r.json()["segredo"]
 

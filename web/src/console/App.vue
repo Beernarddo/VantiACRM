@@ -23,10 +23,15 @@ function mostrarLogin() {
 // O servidor recusou a sessão (venceu, ou o acesso foi desativado): o token já foi apagado; volta ao login.
 quandoPerderSessao(mostrarLogin);
 
-async function iniciar(trocarSenha) {
-    try { [estado.eu, estado.modulos] = await Promise.all([get('/eu'), get('/modulos')]); } catch { return; }
+async function iniciar() {
+    // Com senha provisória o servidor só responde "quem sou eu" e a troca de senha: o resto (inclusive os
+    // módulos) só carrega depois de trocar, e até lá a única tela é Minha conta.
+    try {
+        estado.eu = await get('/eu');
+        estado.modulos = estado.eu.trocarSenha ? [] : await get('/modulos');
+    } catch { return; }
     pronto.value = true;
-    if (trocarSenha || estado.eu.trocarSenha) { location.hash = '#/conta'; aviso('Crie uma senha sua antes de continuar.'); }
+    if (estado.eu.trocarSenha) { location.hash = '#/conta'; aviso('Crie uma senha sua antes de continuar.'); }
     endereco.value = location.hash;
 }
 
@@ -34,7 +39,7 @@ async function iniciar(trocarSenha) {
 function entrou(sessao) {
     guardar(sessao.token);
     logado.value = true;
-    iniciar(sessao.trocarSenha);
+    iniciar();
 }
 
 function sair() {
@@ -46,6 +51,8 @@ function sair() {
 function aoMudarEndereco() {
     if (!token()) { if (logado.value) mostrarLogin(); return; }
     if (!pronto.value) { logado.value = true; iniciar(); return; }
+    // Senha provisória: qualquer endereço volta para Minha conta (o servidor recusaria as outras telas).
+    if (estado.eu?.trocarSenha && location.hash !== '#/conta') { location.hash = '#/conta'; return; }
     endereco.value = location.hash;
     estado.vez++;   // cada mudança de endereço abre a tela de novo, como no Console antigo
 }

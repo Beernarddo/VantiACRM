@@ -2,7 +2,8 @@
 previsão de fechamento no mês, separadas pela categoria que o vendedor dá (Compromisso, Melhor
 caso, Pipeline; "Fora da previsão" não conta). Previsão = ganho + compromisso. O gestor pode
 ajustar o número de cada vendedor ("acredito em X"), e o ajuste substitui o calculado no total.
-No mês corrente, as abertas com previsão vencida entram (ainda são esperadas agora)."""
+No mês corrente, as abertas com previsão vencida (de meses anteriores) só entram se pedido (vencidas=True);
+sem isso a tela mostra só o mês, e informa quantas vencidas ficaram de fora."""
 from __future__ import annotations
 
 import datetime as dt
@@ -55,14 +56,16 @@ def _soma(ops: list[Oportunidade], usuario_id: int, cat: OportunidadeCategoria |
 _SOMADOS = ("ganho", "compromisso", "melhorCaso", "pipeline", "previsao")
 
 
-def calcular(mes_texto: str | None, responsavel_id: int | None) -> dict:
+def calcular(mes_texto: str | None, responsavel_id: int | None, vencidas: bool = False) -> dict:
     de = mes_de(mes_texto)
     mes = de.strftime("%Y-%m")
     seguinte = proximo_mes(de)
     ate = seguinte - dt.timedelta(days=1)
     resp = Escopo.com_filtro(responsavel_id)
     corrente = de == hoje().replace(day=1)
-    abertas = consultas.abertas_com_previsao(de, ate, corrente, resp)
+    todas = consultas.abertas_com_previsao(de, ate, corrente, resp)
+    fora = [o for o in todas if o.previsao_fechamento < de]   # vencidas de meses anteriores (só no mês corrente)
+    abertas = todas if vencidas else [o for o in todas if o.previsao_fechamento >= de]
     ganhas = consultas.ganhas_entre(dt.datetime.combine(de, dt.time.min), dt.datetime.combine(seguinte, dt.time.min), resp)
     meta_por = {m.usuario_id: m for m in db().execute(select(Meta).where(Meta.mes == mes)).scalars()}
     ajuste_por = {a.usuario_id: a for a in db().execute(select(AjustePrevisao).where(AjustePrevisao.mes == mes)).scalars()}
@@ -96,7 +99,8 @@ def calcular(mes_texto: str | None, responsavel_id: int | None) -> dict:
              "ajuste": None, "observacaoAjuste": None, "ajustadoPor": None, "previsaoFinal": fim_total,
              "pctMeta": pct(fim_total, meta_total), "abertas": sum(x["abertas"] for x in linhas)}
     return {"mes": mes, "vendedores": linhas, "total": total, "oportunidades": [oportunidades.dto(o) for o in abertas],
-            "semPrevisao": consultas.abertas_sem_previsao(resp), "podeAjustar": ve_tudo()}
+            "semPrevisao": consultas.abertas_sem_previsao(resp), "podeAjustar": ve_tudo(),
+            "vencidas": len(fora), "comVencidas": vencidas and bool(fora)}
 
 
 def ajustar(mes_texto: str | None, usuario_id: int, r: AjusteReq | None) -> None:

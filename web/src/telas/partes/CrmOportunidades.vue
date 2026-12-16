@@ -93,7 +93,7 @@ function abrir(ev, o) {
                 <tbody>
                     <tr v-for="(o, i) in r.itens" :key="o.id" class="clicavel" :data-op="o.id" @click="abrir($event, o)">
                         <td class="suave">{{ inicio + i + 1 }}</td>
-                        <td class="suave">{{ o.codigoExterno || '—' }}</td>
+                        <td class="suave" :title="o.codigoExterno || null">{{ o.codigoExterno ? String(o.codigoExterno).split(':').pop() : '—' }}</td>
                         <td><a class="forte" :href="'#/oportunidade/' + o.id">{{ o.organizacao?.nome || o.titulo }}</a>
                             <div v-if="o.organizacao" class="suave pequeno">{{ o.titulo }}</div></td>
                         <td><template v-if="cnpjFmt(o.cnpj)">{{ cnpjFmt(o.cnpj) }}</template><span v-else class="suave">—</span></td>

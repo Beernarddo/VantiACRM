@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import time
+import zipfile
 from decimal import Decimal
 
 from openpyxl import Workbook, load_workbook
@@ -22,10 +24,17 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from vantia.nucleo.erros import invalido
+from vantia.nucleo.erros import NegocioException, invalido
 
 PREFIXO_EXEMPLO = "EXEMPLO"
 MAX_LINHAS = 5000
+# Travas da leitura (planilha "bomba": poucos KB compactados que viram dezenas de MB e milhões de linhas vazias).
+MAX_DESCOMPRIMIDO = 30 * 1024 * 1024   # soma do tamanho descomprimido de todas as partes do .xlsx
+MAX_PARTES = 500                       # arquivos dentro do .xlsx
+MAX_PERCORRIDAS = 20_000               # linhas percorridas, contando as vazias
+MAX_COLUNAS = 200                      # colunas por linha
+MAX_CELULAS = 500_000                  # células (com ou sem valor) numa aba
+TEMPO_MAXIMO = 20.0                    # segundos lendo a planilha
 
 _MARINHO = "0B1F3A"
 _CIANO = "0FB5D6"
@@ -121,6 +130,8 @@ def gerar_modelo(tipo: str, listas: dict[str, list[str]]) -> bytes:
             col_lista = get_column_letter(n_listas)
             for i, v in enumerate(valores[:200], start=1):
                 listas_ws[f"{col_lista}{i}"] = v
+                # Sempre TEXTO: nome de etapa ou e-mail começando com "=" não vira fórmula no Excel de quem baixa.
+                listas_ws[f"{col_lista}{i}"].data_type = "s"
             dv = DataValidation(type="list", formula1=f"=Listas!${col_lista}$1:${col_lista}${min(len(valores), 200)}", allow_blank=True,
                                 showErrorMessage=False)   # é uma ajuda, não uma trava: dá para digitar outro valor
             dv.promptTitle, dv.prompt, dv.showInputMessage = titulo, "Escolha na lista (ou digite).", True
@@ -211,6 +222,8 @@ def _texto(v) -> str:
 
 def ler(conteudo: bytes) -> list[list[str]]:
     """Linhas da primeira aba visível com dados (títulos + dados), já sem as linhas totalmente vazias."""
+    inicio = time.monotonic()
+    _conferir_pacote(conteudo)
     try:
         wb = load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True)
     except Exception:  # noqa: BLE001  arquivo corrompido, com senha ou que não é planilha
@@ -220,15 +233,72 @@ def ler(conteudo: bytes) -> list[list[str]]:
             or next((w for w in wb.worksheets if w.sheet_state == "visible"), None)
         if aba is None:
             raise invalido("A planilha não tem nenhuma aba visível.")
+        # O tamanho que o arquivo DIZ ter não vale (dá para declarar 1 milhão de linhas por 16 mil colunas num
+        # arquivo minúsculo): as linhas saem do tamanho das células que existem de verdade.
+        aba.reset_dimensions()
         linhas: list[list[str]] = []
-        for bruta in aba.iter_rows(values_only=True):
-            linha = [_texto(v) for v in bruta]
-            while linha and linha[-1] == "":
-                linha.pop()
-            if linha:
-                linhas.append(linha)
-            if len(linhas) > MAX_LINHAS + 1:
-                raise invalido(f"A planilha tem mais de {MAX_LINHAS} linhas. Divida em partes.")
+        percorridas = 0
+        try:
+            for bruta in aba.iter_rows(values_only=True):
+                # Conta TODA linha percorrida (vazia também): a planilha "bomba" é feita de linhas vazias.
+                percorridas += 1
+                if percorridas > MAX_PERCORRIDAS:
+                    raise invalido(f"A planilha tem linhas demais (mais de {MAX_PERCORRIDAS}, contando as vazias). "
+                                   "Apague as linhas vazias do fim ou divida em partes.")
+                if len(bruta) > MAX_COLUNAS:
+                    raise invalido(f"A planilha tem colunas demais (mais de {MAX_COLUNAS}). Apague as colunas vazias à direita.")
+                if percorridas % 200 == 0 and time.monotonic() - inicio > TEMPO_MAXIMO:
+                    raise invalido("A planilha demorou demais para ser lida. Divida em partes menores.")
+                linha = [_texto(v) for v in bruta]
+                while linha and linha[-1] == "":
+                    linha.pop()
+                if linha:
+                    linhas.append(linha)
+                if len(linhas) > MAX_LINHAS + 1:
+                    raise invalido(f"A planilha tem mais de {MAX_LINHAS} linhas. Divida em partes.")
+        except NegocioException:
+            raise
+        except Exception:  # noqa: BLE001  XML da aba estragado no meio do caminho
+            raise invalido("Não consegui ler essa planilha. Salve de novo como .xlsx (ou .csv) e envie outra vez.") from None
         return linhas
     finally:
         wb.close()
+
+
+def _conferir_pacote(conteudo: bytes) -> None:
+    """O .xlsx é um zip: soma o tamanho DESCOMPRIMIDO declarado de cada parte ANTES de abrir qualquer uma.
+    (O leitor de zip do Python nunca entrega mais bytes do que o declarado, então o teto vale de verdade.)"""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(conteudo))
+    except Exception:  # noqa: BLE001  não é zip: o load_workbook dá a mensagem de sempre
+        return
+    with z:
+        partes = z.infolist()
+        if len(partes) > MAX_PARTES or sum(p.file_size for p in partes) > MAX_DESCOMPRIMIDO:
+            raise invalido(f"Planilha grande demais depois de aberta (mais de {MAX_DESCOMPRIMIDO // (1024 * 1024)} MB). "
+                           "Apague as linhas e colunas vazias, ou divida em partes.")
+        # Conta as linhas e as células no XML cru de cada parte, antes de entregar ao leitor de planilha: linha
+        # repetida (o mesmo número milhares de vezes) o leitor engole sem devolver nada, e nenhum limite de
+        # "linhas percorridas" a enxergaria. Contar bytes é rápido (milissegundos para dezenas de MB).
+        for p in partes:
+            if not p.filename.lower().endswith(".xml"):
+                continue
+            linhas = celulas = 0
+            resto = b""
+            try:
+                with z.open(p) as f:
+                    while bloco := f.read(1024 * 1024):
+                        dados = resto + bloco
+                        linhas += dados.count(b"<row") + dados.count(b":row")
+                        celulas += dados.count(b"<c ") + dados.count(b"<c>") + dados.count(b":c ") + dados.count(b":c>")
+                        resto = dados[-4:]
+                        # O que ficou no "resto" pode ser contado de novo no próximo bloco: desconta.
+                        linhas -= resto.count(b"<row") + resto.count(b":row")
+                        celulas -= resto.count(b"<c ") + resto.count(b"<c>") + resto.count(b":c ") + resto.count(b":c>")
+            except Exception:  # noqa: BLE001  parte corrompida: o load_workbook dá a mensagem de sempre
+                return
+            if linhas > MAX_PERCORRIDAS:
+                raise invalido(f"A planilha tem linhas demais (mais de {MAX_PERCORRIDAS}, contando as vazias). "
+                               "Apague as linhas vazias do fim ou divida em partes.")
+            if celulas > MAX_CELULAS:
+                raise invalido("A planilha tem células demais. Apague as linhas e colunas vazias, ou divida em partes.")

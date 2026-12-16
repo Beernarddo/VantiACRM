@@ -6,6 +6,8 @@ import './estilos/celular.css';
 import App from './App.vue';
 import { roteador } from './rotas.js';
 import './util/celular.js';
+import './util/dicas.js';   // descrição ao passar o mouse em todo o app
+import './util/versao-nova.js';   // versão nova publicada com o app aberto: recarrega sozinho
 
 createApp(App).use(createPinia()).use(roteador).mount('#raiz');
 

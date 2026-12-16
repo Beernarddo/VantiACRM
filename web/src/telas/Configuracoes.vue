@@ -26,6 +26,8 @@ const parte = carregar => defineAsyncComponent(carregar);
 const GRUPOS = [
     ['Empresa', [
         ['conta', 'Conta e funil', parte(() => import('./partes/Empresa.vue')), admin],
+        // O administrador vê quem fez o quê na conta, inclusive os acessos do suporte da Vantia.
+        ['auditoria', 'Auditoria', parte(() => import('./partes/Auditoria.vue')), admin || vantia],
     ]],
     ['Funil e vendas', [
         ['playbook', 'Playbook do funil', parte(() => import('./partes/FunilRegras.vue')), gestao],
@@ -50,7 +52,6 @@ const GRUPOS = [
         ['personalizacao', 'Personalização', parte(() => import('./partes/Personalizacao.vue')), vantia],
         ['campos', 'Campos personalizados', parte(() => import('./partes/Campos.vue')), vantia],
         ['lojas', 'Lojas virtuais', parte(() => import('./partes/Lojas.vue')), vantia && sessao.temModulo('lojas')],
-        ['auditoria', 'Auditoria', parte(() => import('./partes/Auditoria.vue')), vantia],
     ]],
 ].map(([nome, abas]) => ({ nome, abas: abas.filter(a => a[3]).map(a => ({ chave: a[0], nome: a[1], tela: a[2] })) }))
     .filter(g => g.abas.length);

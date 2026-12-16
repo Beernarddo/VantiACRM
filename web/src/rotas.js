@@ -24,6 +24,8 @@ export const TELAS = {
     'agenda':        { tela: () => import('./telas/Agenda.vue'), menu: 'Agenda', icone: 'agenda', titulo: 'Agenda' },
     'equipe':        { tela: () => import('./telas/Usuarios.vue'), menu: 'Equipe', icone: 'equipe', titulo: 'Equipe', papeis: GESTAO },
     'relatorios':    { tela: () => import('./telas/Relatorios.vue'), menu: 'Relatórios', icone: 'relatorios', titulo: 'Relatórios', papeis: GESTAO },
+    // Sem `papeis`: o vendedor abre a análise que recebeu no chat (e vê só os dados dele).
+    'bi':            { tela: () => import('./telas/Bi.vue'), secao: 'relatorios', titulo: 'BI' },
     'portfolio':     { tela: () => import('./telas/Portfolio.vue'), menu: 'Portfólio', icone: 'portfolio', titulo: 'Portfólio' },
     'configuracoes': { tela: () => import('./telas/Configuracoes.vue'), titulo: 'Configurações' },
     'proposta':      { tela: () => import('./telas/Proposta.vue'), secao: 'pipeline', titulo: 'Proposta' },

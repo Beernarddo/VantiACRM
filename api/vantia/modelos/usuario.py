@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from vantia.modelos._base import EnumTexto, coluna_enum
@@ -50,6 +50,16 @@ class Usuario(DaEmpresa, Base):
     totp_segredo: Mapped[str | None] = mapped_column(String(300))
     totp_ativo: Mapped[bool] = mapped_column(Boolean, default=False)
     totp_recuperacao: Mapped[str | None] = mapped_column(String(1000))
+    # Último passo (janela de 30 s) do app já aceito: o mesmo código não vale duas vezes.
+    totp_ultimo_passo: Mapped[int | None] = mapped_column(BigInteger)
+    # Desafio do segundo passo do login em aberto (SHA-256 do identificador): vale uma vez, e só o último.
+    desafio_2fa: Mapped[str | None] = mapped_column(String(64))
+    # Versão de sessão: vai no token; somar 1 derruba as sessões abertas (ver nucleo/seguranca.py).
+    sessao_versao: Mapped[int] = mapped_column(Integer, default=0)
+
+    def encerrar_sessoes(self) -> None:
+        """Os tokens já emitidos deixam de valer (senha trocada, 2FA mudou, acesso desativado)."""
+        self.sessao_versao = (self.sessao_versao or 0) + 1
 
     @staticmethod
     def normalizar_email(email: str | None) -> str | None:

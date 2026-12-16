@@ -20,6 +20,7 @@ from vantia.modelos import Segmento
 from vantia.modulos.auditoria import servico as auditoria
 from vantia.modulos.auth import servico as auth
 from vantia.modulos.comum import email as correio
+from vantia.modulos.console import auditoria as auditoria_console
 from vantia.modulos.console import saude
 from vantia.modulos.plano import servico as planos
 from vantia.modulos.plano.modulo import Modulo
@@ -246,7 +247,7 @@ def editar(id_: int, r: EditarConta) -> None:
 def suspender(id_: int, r: Suspender) -> None:
     conta(id_)
     if r.suspender and _vazio(r.motivo):
-        raise invalido("Diga o motivo (aparece para o cliente no login).")
+        raise invalido("Diga o motivo (o cliente vê ao ser desconectado e recebe por e-mail ao tentar entrar).")
     db().execute(text("update empresas set ativa = :a, bloqueio_motivo = :m where id = :i"),
                  {"a": not r.suspender, "m": _corta(r.motivo.strip(), 200) if r.suspender else None, "i": id_})
     _registrar(id_, "VANTIA_CONTA", "Conta suspensa: " + r.motivo.strip() if r.suspender else "Conta reativada")
@@ -295,6 +296,7 @@ def entrar_como(id_: int) -> dict:
     conta(id_)
     op = operador()
     token = auth.entrar_como_suporte(id_, op.id, op.nome)["token"]
+    auditoria_console.anotar("SUPORTE", _alvo(id_), "Sessão de suporte de 1 hora")
     return {"token": token, "url": config().url_publica.rstrip("/") + "/#/suporte/" + token}
 
 
@@ -351,8 +353,25 @@ def _contar_auditoria(acao: str, desde: dt.datetime) -> int:
     return db().execute(text("select count(*) from auditoria where acao = :a and em >= :d"), {"a": acao, "d": desde}).scalar_one()
 
 
+_NA_AUDITORIA_DO_CONSOLE = {"CONTA_CRIADA": "CONTA_CRIADA", "VANTIA_CONTA": "CONTA_ALTERADA", "VANTIA_TESTE": "TESTE_ESTENDIDO",
+                            "VANTIA_CONVERSAO": "CONTA_CONVERTIDA", "VANTIA_ACESSO": "SUPORTE"}
+
+
+def _alvo(empresa_id: int) -> str:
+    nome = db().execute(text("select nome from empresas where id = :i"), {"i": empresa_id}).scalar()
+    return f"Conta {empresa_id}: {nome}"
+
+
 def _registrar(empresa_id: int, acao: str, detalhe: str) -> None:
+    """Fica nos dois lugares: no histórico da conta (auditoria da empresa, que o cliente vê) e na
+    auditoria do Console (quem da Vantia fez, de qual IP)."""
     auditoria.registrar(empresa_id, None, f"{operador().nome} (Vantia Tech)", acao, detalhe)
+    no_console = _NA_AUDITORIA_DO_CONSOLE.get(acao, acao)
+    if acao == "VANTIA_CONTA" and detalhe.startswith("Conta suspensa"):
+        no_console = "CONTA_SUSPENSA"
+    elif acao == "VANTIA_CONTA" and detalhe.startswith("Conta reativada"):
+        no_console = "CONTA_REATIVADA"
+    auditoria_console.anotar(no_console, _alvo(empresa_id), detalhe)
 
 
 def _soma(lista: list[dict]) -> Decimal:

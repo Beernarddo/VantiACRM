@@ -7,7 +7,12 @@
 - Toda tabela nova de dados de cliente tem empresa_id e chama `select vantia_isolar('tabela')`
   (cria a política de isolamento por empresa). O teste test_isolamento confere que nenhuma ficou de fora.
 
-Roda com o papel DONO do banco (VANTIA_DB_URL_ADMIN). A API usa o papel vantia_app.
+Roda com o papel DONO do banco (VANTIA_DB_ADMIN_SENHA / VANTIA_DB_URL_ADMIN), num processo à parte
+que termina: o serviço "migrar" do docker-compose (`python -m vantia.migrar`). A API e o trabalhador
+usam o papel vantia_app, só sobem depois que este termina bem e NÃO recebem a senha do dono.
+
+Ao final, a senha do papel vantia_app é igualada a VANTIA_DB_APP_SENHA (a migração V25 só a define
+uma vez): trocar a senha no .env e subir de novo basta.
 """
 from __future__ import annotations
 
@@ -20,7 +25,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, text
 
-from vantia.config import config
+from vantia.config import config, url_do_dono
 
 log = logging.getLogger("vantia.migrar")
 PASTA = Path(__file__).resolve().parent.parent / "migracoes"
@@ -61,7 +66,7 @@ def _esperar_banco(engine, tentativas: int = 30) -> None:
 
 
 def migrar() -> int:
-    engine = create_engine(config().db_url_admin)
+    engine = create_engine(url_do_dono())
     _esperar_banco(engine)
     feitas = 0
     # Uma trava no banco: duas réplicas da API subindo juntas não rodam a mesma migração.
@@ -83,10 +88,22 @@ def migrar() -> int:
                     con.execute(text("insert into migracoes (versao, nome, aplicada_em) values (:v, :n, now())"),
                                 {"v": versao, "n": arq.name})
                     feitas += 1
+            _acertar_senha_da_api(engine)
         finally:
             trava.execute(text("select pg_advisory_unlock(727001)"))
+    engine.dispose()
     log.info("Banco em dia (%d migração(ões) aplicada(s) agora).", feitas)
     return feitas
+
+
+def _acertar_senha_da_api(engine) -> None:
+    """O papel vantia_app (criado na V25) fica com a senha de VANTIA_DB_APP_SENHA a cada subida."""
+    senha = config().db_app_senha
+    if not senha:
+        return  # quem informou a URL inteira (VANTIA_DB_URL) cuida da senha por fora
+    with engine.begin() as con:
+        if con.execute(text("select 1 from pg_roles where rolname = 'vantia_app'")).first() is not None:
+            executar(con, "alter role vantia_app login password '" + senha.replace("'", "''") + "'")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from vantia.modulos.contrato.servico import somar_meses, vencimento
 from vantia.nucleo.db import transacao
 
 HOJE = dt.date.today()
-SEM_ACESSO = {"erro": "Só o responsável pelo cliente ou um gestor mexe nos contratos."}
+SEM_ACESSO = {"erro": "Só o responsável pelo cliente ou o gestor dele mexe nos contratos."}
 NAO_ACHOU = {"erro": "Contrato não encontrado."}
 
 

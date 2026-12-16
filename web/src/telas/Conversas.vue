@@ -73,7 +73,10 @@ const estado = await api.get('/api/mensagens/estado');
 // ---------- lista ----------
 /** Equipe (pessoas e grupos) + WhatsApp, numa lista só ordenada pela última mensagem. */
 async function itensChat() {
-    const [chat, zap] = await Promise.all([api.get('/api/chat'), api.get('/api/mensagens/conversas').catch(() => [])]);
+    const [chat, zap] = await Promise.all([
+        sessao.temModulo('chat') ? api.get('/api/chat') : { grupos: [], pessoas: [] },
+        sessao.temModulo('whatsapp') ? api.get('/api/mensagens/conversas').catch(() => []) : [],
+    ]);
     const lista = [
         ...chat.grupos.map(g => ({ tipo: 'grupo', id: g.id, nome: g.nome, sub: g.membros + ' pessoas',
             previa: g.ultima ? (g.ultima.minha ? 'Você: ' : (g.ultima.deNome || '').split(' ')[0] + ': ') + g.ultima.texto : null,

@@ -1,5 +1,5 @@
 """Módulos que a Vantia vende (liberados pelo plano ou avulsos). O que fica fora daqui é a base que
-todo cliente tem: CRM, funil, pipeline, relacionamento, agenda, equipe, chat interno e relatórios.
+todo cliente tem: CRM (buscar e criar oportunidade), visão geral, pipeline, cadastro de clientes e equipe.
 prefixos = rotas da API que só funcionam com o módulo liberado.
 """
 from __future__ import annotations
@@ -23,7 +23,19 @@ class Modulo(enum.Enum):
     METAS = ("metas", "Metas e ranking", "Metas por vendedor e ranking da equipe.",
              ("/api/metas",))
     INTEGRACOES = ("integracoes", "API e planilhas", "Chave de API para integrar outros sistemas e importação de planilhas.",
-                   ("/api/integracao/", "/api/chaves", "/api/importacao", "/api/conexoes"))
+                   ("/api/integracao/", "/api/chaves", "/api/importacao", "/api/conexoes", "/api/webhooks"))
+    # O cadastro do cliente (/api/organizacoes, /api/contatos) fica na base: a oportunidade depende dele.
+    RELACIONAMENTO = ("relacionamento", "Relacionamento e pós-venda", "Carteira de clientes, contratos, faturamento e pós-venda.",
+                      ("/api/contratos", "/api/faturamento"))
+    # As tarefas da oportunidade (/api/atividades) ficam na base; o módulo é a tela de agenda com o calendário.
+    AGENDA = ("agenda", "Agenda", "Calendário de compromissos, tarefas e ligações da equipe.",
+              ("/api/atividades/calendario",))
+    RELATORIOS = ("relatorios", "Relatórios", "Relatório de vendas por vendedor e por período.",
+                  ("/api/relatorios/vendas",))
+    CHAT = ("chat", "Chat da equipe", "Conversas e grupos internos entre as pessoas da empresa.",
+            ("/api/chat",))
+    BI = ("bi", "BI", "Análises livres dos dados do CRM (tabela dinâmica e gráficos), com Excel, PDF e envio ao chat.",
+          ("/api/bi",))
 
     def __init__(self, chave: str, nome: str, descricao: str, prefixos: tuple[str, ...]):
         self.chave = chave

@@ -166,3 +166,38 @@ def salvar(novas: list[EtapaReq | None] | None) -> list[dict]:
         e.probabilidade = r.probabilidade or 0
     db().flush()
     return etapas()
+
+
+def excluir(id_: int, mover_para: int | None) -> list[dict]:
+    """Remove uma etapa (coluna do quadro). Se ela tem oportunidades (abertas ou fechadas), todas vão para
+    `mover_para`, com uma linha no histórico de cada uma; lojas que criavam negócios nela também passam
+    para lá. Os campos obrigatórios da etapa de destino não são cobrados: é reorganização do funil."""
+    from vantia.modelos import HistoricoOportunidade, Loja
+    from vantia.nucleo.acesso import eu
+
+    e = buscar(Etapa, id_, "Etapa")
+    atuais = _em_ordem()
+    if len(atuais) <= 1:
+        raise invalido("O funil precisa de pelo menos uma etapa.")
+    ops = list(db().execute(select(Oportunidade).where(Oportunidade.etapa_id == e.id)).scalars())
+    lojas = list(db().execute(select(Loja).where(Loja.etapa_id == e.id)).scalars())
+    destino = None
+    if ops or lojas:
+        if mover_para is None or mover_para == e.id:
+            raise conflito(f'A etapa "{e.nome}" tem {len(ops)} oportunidade(s), inclusive fechadas. '
+                           "Escolha para qual etapa elas vão.")
+        destino = buscar(Etapa, mover_para, "Etapa")
+    usuario_id = eu().id
+    for o in ops:
+        db().add(HistoricoOportunidade(oportunidade_id=o.id, usuario_id=usuario_id,
+                                       texto=f'A etapa "{e.nome}" saiu do funil: foi para "{destino.nome}".'))
+        o.etapa = destino
+    for loja in lojas:
+        loja.etapa = destino
+    db().flush()
+    db().delete(e)
+    db().flush()
+    for ordem, x in enumerate((x for x in atuais if x.id != e.id), start=1):
+        x.ordem = ordem
+    db().flush()
+    return etapas()

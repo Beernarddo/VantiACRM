@@ -29,7 +29,10 @@ navegador / outro sistema
 ```
 
 - **web**: nginx servindo o Vue já compilado e repassando `/api` e `/ws` para a API. É a única porta exposta.
-- **api**: FastAPI (uvicorn). Aplica as migrações ao subir. Sem estado: pode ter várias réplicas.
+- **migrar**: aplica as migrações (`python -m vantia.migrar`) com a senha do dono do banco e termina. É o
+  único serviço da aplicação com essa senha; `api` e `trabalhador` só sobem depois que ele termina bem.
+- **api**: FastAPI (uvicorn). Conecta como `vantia_app` (sem a senha do dono). Sem estado: pode ter várias réplicas.
+- **backup**: um `pg_dump` por dia na pasta `backups/` (ver README).
 - **trabalhador**: mesma imagem da API, outro comando (`python -m vantia.trabalhador`). Entrega webhooks, roda as rotinas de hora em hora (teste grátis, automações por tempo) e limpa eventos antigos.
 - **db**: PostgreSQL com volume.
 

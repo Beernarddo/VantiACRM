@@ -43,7 +43,7 @@ def test_empresa_so_ve_e_altera_os_proprios_dados(nova_conta):
     assert a.put("/api/empresa", {"marca": "m" * 41}).json() == {"erro": "Nome da marca muito longo (até 40 letras)."}
     assert a.put("/api/empresa", {"marca": ""}).json()["marca"] is None
     assert set(a.get("/api/empresa").json()) == {"id", "nome", "documento", "marca", "segmento", "personalizacao", "plano",
-                                                  "modulos", "maxUsuarios", "testeAte"}
+                                                  "modulos", "maxUsuarios", "usuariosAtivos", "testeAte"}
 
 
 def test_limites_de_desconto(conta):
@@ -339,3 +339,23 @@ def test_campos_de_outra_empresa_nao_valem(nova_conta):
         assert campos.aplicar(CampoPersonalizadoEntidade.LEAD, None, {str(campo_a): "valor"}) is None
     with transacao(b.empresa_id) as s:
         assert s.execute(text("select count(*) from campos_personalizados")).scalar_one() == 0
+
+
+def test_excluir_etapa_leva_os_negocios_para_outra(conta):
+    """Quadro estilo Trello: excluir uma coluna com negócios exige o destino e leva todos para lá."""
+    g = conta.novo_usuario("GESTOR")
+    etapas = conta.get("/api/funil/etapas").json()
+    qualif, proposta = etapas[1]["id"], etapas[2]["id"]
+    _oportunidade(conta, qualif)
+    assert g.delete(f"/api/funil/etapas/{qualif}?moverPara={proposta}").status_code == 403
+    r = conta.delete(f"/api/funil/etapas/{qualif}")
+    assert r.status_code == 409 and "Escolha para qual etapa" in r.json()["mensagem"]
+    r = conta.delete(f"/api/funil/etapas/{qualif}?moverPara={proposta}")
+    assert r.status_code == 200, r.text
+    assert [(e["nome"], e["ordem"]) for e in r.json()] == [("Prospecção", 1), ("Proposta", 2), ("Negociação", 3)]
+    with transacao(conta.empresa_id) as s:
+        assert s.execute(text("select count(*) from oportunidades where etapa_id = :e"), {"e": proposta}).scalar_one() == 1
+        assert s.execute(text("select count(*) from oportunidade_historico where texto like '%saiu do funil%'")).scalar_one() == 1
+    # Etapa vazia sai sem destino.
+    assert conta.delete(f"/api/funil/etapas/{etapas[0]['id']}").status_code == 200
+    assert conta.delete("/api/funil/etapas/999999999").status_code == 404

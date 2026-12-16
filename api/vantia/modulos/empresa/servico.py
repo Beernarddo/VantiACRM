@@ -17,6 +17,8 @@ from vantia.modulos.funil import servico as funil
 from vantia.modulos.perda import servico as motivos
 from vantia.modulos.plano import servico as planos
 from vantia.nucleo.acesso import eu
+from sqlalchemy import text as _sql
+
 from vantia.nucleo.db import db
 from vantia.nucleo.erros import NegocioException, conflito, invalido
 
@@ -27,7 +29,9 @@ def dto(e: Empresa) -> dict:
     lib = planos.liberado(e.id)
     return {"id": e.id, "nome": e.nome, "documento": e.documento, "marca": e.marca, "segmento": e.segmento,
             "personalizacao": ler(e).para_dict(), "plano": lib.plano, "modulos": list(lib.modulos),
-            "maxUsuarios": lib.max_usuarios, "testeAte": lib.teste_ate}
+            "maxUsuarios": lib.max_usuarios, "testeAte": lib.teste_ate,
+            # Para o aviso "a conta passou do limite do plano" (o limite só trava criar e reativar usuário).
+            "usuariosAtivos": db().execute(_sql("select count(*) from usuarios where empresa_id = :e and ativo"), {"e": e.id}).scalar_one()}
 
 
 def ler(e: Empresa) -> Personalizacao:

@@ -128,6 +128,7 @@ def aplicar(entidade: CampoPersonalizadoEntidade, atual_json: str | None, valore
     Obrigatório só é cobrado quando a tela manda os valores (importações e integrações não)."""
     if valores is None:
         return atual_json
+    _conferir_tamanho(valores)
     resultado = dict(ler(atual_json))
     for c in _ativos(entidade):
         normal = _normalizar(c, valores.get(str(c.id)))
@@ -144,6 +145,20 @@ def aplicar(entidade: CampoPersonalizadoEntidade, atual_json: str | None, valore
     if len(s) > 8000:
         raise invalido("Campos personalizados com conteúdo demais.")
     return s if resultado else None
+
+
+# O que chega em `extras` é {"<id do campo>": valor simples}. Qualquer coisa fora disso é recusada logo na
+# entrada, antes de qualquer trabalho: muitas chaves, objeto ou lista aninhados, texto enorme.
+MAX_CHAVES_EXTRAS = 100
+MAX_TEXTO_EXTRA = 2000
+
+
+def _conferir_tamanho(valores) -> None:
+    if not isinstance(valores, dict) or len(valores) > MAX_CHAVES_EXTRAS:
+        raise invalido("Campos personalizados demais.")
+    for k, v in valores.items():
+        if len(str(k)) > 40 or isinstance(v, (dict, list, tuple)) or (isinstance(v, str) and len(v) > MAX_TEXTO_EXTRA):
+            raise invalido("Valores inválidos nos campos personalizados.")
 
 
 def ler(extras_json: str | None) -> dict:

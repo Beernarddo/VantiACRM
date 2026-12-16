@@ -113,13 +113,17 @@ def test_whatsapp_de_ida_e_volta(cliente, conta, nova_conta, meta):
 def test_numero_desconhecido_vai_para_a_gestao_e_pode_ser_vinculado(cliente, conta, meta):
     a = conta
     v = a.novo_usuario("VENDEDOR")
-    cfg = a.put("/api/canais/whatsapp", {"phoneNumberId": "123456", "token": "tok-secreto-1234"}).json()
+    # Sem App Secret não dá para conferir as mensagens recebidas: o canal nem é salvo.
+    r = a.put("/api/canais/whatsapp", {"phoneNumberId": "123456", "token": "tok-secreto-1234"})
+    assert r.status_code == 400 and "App Secret" in r.json()["erro"]
+    cfg = a.put("/api/canais/whatsapp", {"phoneNumberId": "123456", "token": "tok-secreto-1234", "appSecret": "seg-2"}).json()
+    assert cfg["dados"]["faltaAppSecret"] is False
     path = cfg["webhookUrl"][cfg["webhookUrl"].index("/api/"):]
     corpo = ('{"entry":[{"changes":[{"value":{"contacts":[{"wa_id":"5521977776666","profile":{"name":"Zé"}}],'
              '"messages":[{"from":"5521977776666","id":"wamid.X1","type":"image","image":{"caption":"olha"}}]}}]}]}')
-    # Sem App Secret cadastrado não há o que conferir: entra sem assinatura.
-    assert _webhook(cliente, path, corpo) == 200
-    assert _webhook(cliente, path, "isto não é json") == 200
+    assert _webhook(cliente, path, corpo) == 401  # sem assinatura não entra
+    assert _webhook(cliente, path, corpo, assinar("seg-2", corpo)) == 200
+    assert _webhook(cliente, path, "isto não é json", assinar("seg-2", "isto não é json")) == 200
     c = a.get("/api/mensagens/conversas").json()[0]
     assert c["nome"] == "Zé" and c["contato"] is None and c["responsavel"] is None and c["ultimoTexto"] == "[imagem] olha"
     # Sem dono: aparece para todos na lista, mas só a gestão recebe no sino.
@@ -186,7 +190,8 @@ def test_telefones_e_leitura_do_webhook():
     assert telefones.final8("+55 11 98888-7777") == "88887777"
     assert canonico("WHATSAPP", "551188887777") == "5511988887777"
     assert canonico("WHATSAPP", "551133334444") == "551133334444"  # fixo não ganha o 9
-    assert whatsapp.assinatura_valida(None, b"x", None) and not whatsapp.assinatura_valida("s", b"x", "md5=1")
+    # Sem App Secret não há como conferir: recusa.
+    assert not whatsapp.assinatura_valida(None, b"x", None) and not whatsapp.assinatura_valida("s", b"x", "md5=1")
     ev = whatsapp.ler('{"entry":[{"changes":[{"value":{"messages":[{"from":"1","id":"a","type":"interactive",'
                       '"interactive":{"list_reply":{"title":"Opção 2"}}},{"from":"1","id":"b","type":"reaction"}],'
                       '"statuses":[{"id":"z","status":"failed","errors":[{"title":"Bloqueado"}]}]}}]}]}')

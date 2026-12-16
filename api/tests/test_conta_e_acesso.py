@@ -20,6 +20,12 @@ def _entrar(cliente, email, senha):
     return cliente.post("/api/publico/entrar", json={"email": email, "senha": senha})
 
 
+def _esquecer_codigo(usuario_id: int) -> None:
+    """Atalho só dos testes: esquece o último código do app aceito (dois usos seguidos nos mesmos 30 s)."""
+    with como_sistema() as s:
+        s.execute(text("update usuarios set totp_ultimo_passo = null where id = :i"), {"i": usuario_id})
+
+
 def _get(cliente, url, token=None):
     return cliente.get(url, headers={"Authorization": f"Bearer {token}"} if token else {})
 
@@ -68,9 +74,10 @@ def test_bloqueia_depois_de_cinco_senhas_erradas(cliente, conta):
 def test_email_e_unico_entre_empresas(cliente, nova_conta):
     a, b = nova_conta("A"), nova_conta("B")
     r = cliente.post("/api/publico/cadastro", json={"empresa": "C", "nome": "C", "email": a.email, "senha": SENHA})
-    assert r.status_code == 409 and r.json()["erro"] == "Este e-mail já tem uma conta. Entre com ele."
+    # A resposta não afirma que o e-mail é de um cliente (R-06/N-10).
+    assert r.status_code == 409 and "já tem uma conta. Entre com ele" not in r.json()["erro"] and "Esqueci minha senha" in r.json()["erro"]
     r = b.post("/api/usuarios", {"nome": "Copia", "email": a.email, "papel": "VENDEDOR"})
-    assert r.status_code == 409 and r.json()["erro"] == "Este e-mail já está em uso."
+    assert r.status_code == 409 and r.json()["erro"].startswith("Este e-mail não pode ser usado aqui.")
     # A falha não deixa a conta B quebrada.
     assert len(b.get("/api/usuarios").json()) == 1
 
@@ -120,8 +127,10 @@ def test_senha_provisoria_so_libera_a_troca_de_senha(cliente, conta):
     assert cliente.put("/api/eu/senha", headers=h, json={"atual": provisoria, "nova": provisoria}).json()["erro"] == "A nova senha precisa ser diferente da atual."
     assert cliente.put("/api/eu/senha", headers=h, json={"atual": provisoria}).json()["erro"] == "Informe a nova senha."
     r = cliente.put("/api/eu/senha", headers=h, json={"atual": provisoria, "nova": "minhaSenha99"})
-    assert r.status_code == 200 and r.json() == {"ok": True}
-    assert _get(cliente, "/api/empresa", token).status_code == 200
+    assert r.status_code == 200 and r.json()["ok"] is True
+    # Trocar a senha encerra a sessão antiga; a tela segue com o token novo que veio na resposta.
+    assert _get(cliente, "/api/empresa", token).status_code == 401
+    assert _get(cliente, "/api/empresa", r.json()["token"]).status_code == 200
 
 
 def test_desativar_corta_o_acesso_na_hora(cliente, conta):
@@ -133,7 +142,8 @@ def test_desativar_corta_o_acesso_na_hora(cliente, conta):
 
     assert _get(cliente, "/api/eu", token).status_code == 401
     r = _entrar(cliente, email, criado["senhaProvisoria"])
-    assert r.status_code == 403 and r.json()["erro"] == "Acesso desativado. Fale com o administrador da sua empresa."
+    # Por fora, igual a senha errada (R-32): não confirma que a senha está certa.
+    assert r.status_code == 401 and r.json()["erro"] == "E-mail ou senha incorretos."
 
 
 def test_empresa_nao_fica_sem_admin(conta):
@@ -165,7 +175,11 @@ def test_verificacao_em_duas_etapas(cliente, conta):
     assert len(at["codigosRecuperacao"]) == 8
     recuperacao = at["codigosRecuperacao"][0]
     assert re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", recuperacao)
+    # Ligar a verificação encerra as outras sessões; esta continua com o token novo.
+    assert v.post("/api/eu/2fa").status_code == 401
+    v.token = at["token"]
     assert v.post("/api/eu/2fa").status_code == 409
+    _esquecer_codigo(v.id)  # o código que ligou não serve para entrar (teste próprio em test_seguranca_acesso)
 
     # Login agora devolve só o desafio, que não serve como sessão.
     login = _entrar(cliente, v.email, SENHA).json()
@@ -197,14 +211,17 @@ def test_verificacao_em_duas_etapas(cliente, conta):
 
 def test_a_propria_pessoa_desliga_as_duas_etapas_com_a_senha(conta):
     segredo = conta.post("/api/eu/2fa").json()["segredo"]
-    conta.post("/api/eu/2fa/ativar", {"codigo": seguranca.totp_agora(segredo)})
+    conta.token = conta.post("/api/eu/2fa/ativar", {"codigo": seguranca.totp_agora(segredo)}).json()["token"]
     r = conta.post("/api/eu/2fa/desativar", {"senha": "errada"})
     assert r.status_code == 400 and r.json()["erro"] == "Senha não confere."
-    assert conta.post("/api/eu/2fa/desativar", {"senha": SENHA}).json() == {"ok": True}
+    r = conta.post("/api/eu/2fa/desativar", {"senha": SENHA}).json()
+    assert r["ok"] is True
+    conta.token = r["token"]
     assert conta.get("/api/eu").json()["usuario"]["doisFatores"] is False
 
 
-def test_esqueci_minha_senha_e_auditoria(cliente, conta):
+def test_esqueci_minha_senha_e_auditoria(cliente, conta, monkeypatch):
+    monkeypatch.setenv("VANTIA_DEV_MOSTRAR_LINKS", "1")  # sem SMTP o link só existe à vista com esta chave (N-05)
     _entrar(cliente, conta.email, "errada-123")
     assert cliente.post("/api/publico/esqueci", json={"email": "ninguem@nada.com"}).json() == {"ok": True}
     assert cliente.post("/api/publico/esqueci", json={"email": conta.email.upper()}).status_code == 200
@@ -228,8 +245,8 @@ def test_esqueci_minha_senha_e_auditoria(cliente, conta):
     assert item["acaoNome"] == "Senha errada" and item["usuarioId"] == conta.usuario_id and item["ip"]
     v = conta.novo_usuario("VENDEDOR")
     assert v.get("/api/auditoria").status_code == 403
-    # O administrador do cliente também não vê: a auditoria é da sessão de suporte.
-    assert conta.get("/api/auditoria").status_code == 403
+    # O administrador do cliente vê a auditoria da própria empresa, com as entradas do suporte (R-19).
+    assert "VANTIA_ACESSO" in [i["acao"] for i in conta.get("/api/auditoria").json()["itens"]]
     criados = sup.get(f"/api/auditoria?acao=USUARIO_CRIADO&usuarioId={conta.usuario_id}").json()
     assert criados["total"] == 1 and criados["pagina"] == 0 and criados["totalPaginas"] == 1
     assert sup.get("/api/auditoria?de=2000-01-01&ate=2000-01-02").json()["total"] == 0
@@ -237,7 +254,8 @@ def test_esqueci_minha_senha_e_auditoria(cliente, conta):
     assert sup.get("/api/auditoria/acoes").json()["LOGIN"] == "Entrou"
 
 
-def test_link_de_nova_senha_vencido_nao_vale(cliente, conta):
+def test_link_de_nova_senha_vencido_nao_vale(cliente, conta, monkeypatch):
+    monkeypatch.setenv("VANTIA_DEV_MOSTRAR_LINKS", "1")
     cliente.post("/api/publico/esqueci", json={"email": conta.email})
     enviado = next(x for x in correio.simulados() if x.email.para == conta.email)
     token = re.search(r"#/redefinir/([A-Za-z0-9_-]+)", enviado.email.texto).group(1)
@@ -249,7 +267,7 @@ def test_link_de_nova_senha_vencido_nao_vale(cliente, conta):
 
 def test_sessao_de_suporte_e_conta_suspensa(cliente, conta):
     ajuste = {"modulosDesligados": ["agenda"]}
-    # O administrador do cliente não mexe na personalização nem vê a auditoria.
+    # O administrador do cliente não mexe na personalização.
     assert conta.put("/api/empresa/personalizacao", ajuste).status_code == 403
     sup = conta.suporte()
     eu = sup.get("/api/eu").json()
@@ -265,7 +283,9 @@ def test_sessao_de_suporte_e_conta_suspensa(cliente, conta):
     with como_sistema() as s:
         s.execute(text("update empresas set ativa = false, bloqueio_motivo = 'Fatura em aberto' where id = :i"), {"i": conta.empresa_id})
     negado = _entrar(cliente, conta.email, SENHA)
-    assert negado.status_code == 403 and "Fatura em aberto" in negado.json()["erro"]
+    # Por fora o login responde como senha errada (R-32); o motivo vai por e-mail a quem acertou a senha.
+    assert negado.status_code == 401 and negado.json() == {"erro": "E-mail ou senha incorretos."}
+    assert any(x.email.para == conta.email and "Fatura em aberto" in x.email.texto for x in correio.simulados())
     caiu = conta.get("/api/eu")
     assert caiu.status_code == 401 and "Fatura em aberto" in caiu.json()["erro"]
     assert conta.suporte().get("/api/eu").status_code == 200
@@ -285,7 +305,8 @@ def test_conta_criada_pela_vantia_entra_com_senha_provisoria(cliente):
     sessao = _entrar(cliente, email, c["senhaProvisoria"]).json()
     assert sessao["trocarSenha"] is True
     h = {"Authorization": f"Bearer {sessao['token']}"}
-    cliente.put("/api/eu/senha", headers=h, json={"atual": c["senhaProvisoria"], "nova": SENHA})
+    novo = cliente.put("/api/eu/senha", headers=h, json={"atual": c["senhaProvisoria"], "nova": SENHA}).json()["token"]
+    h = {"Authorization": f"Bearer {novo}"}  # a troca encerra a sessão da senha provisória
     empresa = cliente.get("/api/eu", headers=h).json()["empresa"]
     assert empresa["id"] == c["empresaId"] and empresa["plano"] == "Essencial"
     assert empresa["modulos"] == ["propostas"] and empresa["maxUsuarios"] == 3 and empresa["testeAte"] is None

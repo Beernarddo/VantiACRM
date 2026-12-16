@@ -4,9 +4,11 @@ As rotas de operador rodam como SISTEMA (enxergam todas as empresas); as de /pub
 e o serviço abre a própria.
 """
 from decimal import Decimal
+from fastapi import Query
+
 
 from vantia.modelos import Segmento
-from vantia.modulos.console import contas, operadores
+from vantia.modulos.console import auditoria, contas, operadores
 from vantia.modulos.plano import servico as planos
 from vantia.modulos.plano.servico import Modulo, PlanoReq
 from vantia.nucleo.comum import Req
@@ -78,7 +80,8 @@ def eu():
 
 @r.put("/eu/senha")
 def senha(req: SenhaReq):
-    operadores.trocar_senha(req.atual, req.nova)
+    # Trocar a senha encerra as outras sessões; esta continua com o token devolvido.
+    return {"token": operadores.trocar_senha(req.atual, req.nova)}
 
 
 # ---------------------------------------------------------------- contas
@@ -147,6 +150,7 @@ def modulos():
 def preco_modulo(chave: str, req: PrecoReq):
     """Preço do módulo vendido como extra (vazio = sem preço)."""
     planos.definir_preco_modulo(chave, req.preco_mensal)
+    auditoria.anotar("MODULO_PRECO", chave, "sem preço" if req.preco_mensal is None else f"R$ {planos.preco(req.preco_mensal)}")
 
 
 @r.get("/segmentos")
@@ -161,12 +165,15 @@ def listar_planos():
 
 @r.post("/planos", status=201)
 def criar_plano(req: PlanoReq):
-    return {"id": planos.criar(req)}
+    id_ = planos.criar(req)
+    auditoria.anotar("PLANO_CRIADO", f"Plano {id_}: {req.nome}", _resumo_do_plano(req))
+    return {"id": id_}
 
 
 @r.put("/planos/{id}")
 def editar_plano(id: int, req: PlanoReq):
     planos.atualizar(id, req)
+    auditoria.anotar("PLANO_ALTERADO", f"Plano {id}: {req.nome}", _resumo_do_plano(req))
 
 
 # ---------------------------------------------------------------- equipe Vantia
@@ -190,3 +197,29 @@ def ativo(id: int, req: AtivoReq):
 @r.post("/operadores/{id}/zerar-2fa")
 def zerar(id: int):
     operadores.zerar_2fa(id)
+
+
+@r.post("/operadores/{id}/redefinir-senha")
+def redefinir_senha(id: int):
+    """Senha provisória nova para outro operador (aparece só agora); as sessões dele caem."""
+    return {"senhaProvisoria": operadores.redefinir_senha(id)}
+
+
+# ---------------------------------------------------------------- auditoria do Console
+
+
+@r.get("/auditoria")
+def listar_auditoria(acao: str | None = None, operador_id: int | None = Query(None, alias="operadorId"), pagina: int | None = None):
+    """O que cada operador fez no Console (equipe, senhas, 2FA, planos, preços, contas, suporte)."""
+    return auditoria.listar(acao, operador_id, pagina)
+
+
+@r.get("/auditoria/acoes")
+def acoes_da_auditoria():
+    return auditoria.ACOES
+
+
+def _resumo_do_plano(req: PlanoReq) -> str:
+    preco = "sem preço" if req.preco_mensal is None else f"R$ {planos.preco(req.preco_mensal)}"
+    return (f"{preco}; módulos: {', '.join(req.modulos or []) or 'nenhum'}; "
+            f"usuários: {req.max_usuarios or 'sem limite'}; {'inativo' if req.ativo is False else 'ativo'}")

@@ -5,7 +5,7 @@ import { api, sessao as tokens } from '../api.js';
 const ORIGINAIS = { produto: 'Produto', tipo: 'Tipo', mensalidade: 'Mensalidade', instalacao: 'Instalação', valor: 'Valor total' };
 const TIPOS_PADRAO = ['Nova venda', 'Upgrade', 'Renovação', 'Downgrade', 'Migração', 'Outro'];
 // Item do menu/tela que depende de um módulo do plano.
-const DO_PLANO = { leads: 'leads', portfolio: 'propostas' };
+const DO_PLANO = { leads: 'leads', portfolio: 'propostas', relacionamento: 'relacionamento', agenda: 'agenda', relatorios: 'relatorios', bi: 'bi' };
 
 export const useSessao = defineStore('sessao', {
     state: () => ({
@@ -44,7 +44,10 @@ export const useSessao = defineStore('sessao', {
         },
         /** Item ligado: o plano inclui e a personalização não desligou (relacionamento, conversas, agenda, portfolio, leads). */
         moduloLigado(k) {
-            return !(this.personalizacao?.modulosDesligados || []).includes(k) && (!DO_PLANO[k] || this.temModulo(DO_PLANO[k]));
+            if ((this.personalizacao?.modulosDesligados || []).includes(k)) return false;
+            // Conversas junta o chat da equipe e o WhatsApp dos clientes: aparece se o plano tiver um dos dois.
+            if (k === 'conversas') return this.temModulo('chat') || this.temModulo('whatsapp');
+            return !DO_PLANO[k] || this.temModulo(DO_PLANO[k]);
         },
         /** { visivel, rotulo } de um campo fixo da oportunidade. */
         campoOp(k) {

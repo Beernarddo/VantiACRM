@@ -11,6 +11,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import threading
+import time
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -22,7 +24,7 @@ from vantia.modulos.auditoria.servico import anotar
 from vantia.modulos.canal import telefones, whatsapp
 from vantia.modulos.comum import email as correio
 from vantia.modulos.comum import referencias
-from vantia.nucleo import seguranca
+from vantia.nucleo import rede, seguranca
 from vantia.nucleo.acesso import Escopo, eu, ve_tudo
 from vantia.nucleo.comum import agora, ref
 from vantia.nucleo.db import db
@@ -75,6 +77,9 @@ def salvar_whatsapp(r) -> dict:
     if token is None:
         raise invalido("Informe o token de acesso permanente.")
     secret = _manter(r.app_secret, None if atual is None else atual.get("appSecret"))
+    if secret is None:
+        # Sem ele não dá para conferir quem está mandando as mensagens recebidas (qualquer um forjaria uma).
+        raise invalido("Informe o App Secret (chave secreta do app, no painel da Meta). É ele que confere as mensagens recebidas.")
     verify = atual["verifyToken"] if atual is not None and atual.get("verifyToken") is not None else seguranca.aleatorio(18)
     _gravar(c, {"phoneNumberId": phone, "token": token, "appSecret": secret, "verifyToken": verify, "numero": _corta_limpo(r.numero, 30)})
     c.ativo = True
@@ -90,9 +95,14 @@ def salvar_email(r) -> dict:
     if proprio:
         if _limpo(r.host) is None:
             raise invalido("Informe o servidor SMTP.")
-        if _limpo(r.remetente) is None or "@" not in r.remetente:
+        if _limpo(r.remetente) is None or not _EMAIL.fullmatch(r.remetente.strip()) or len(r.remetente) > 200:
             raise invalido("Informe o e-mail remetente.")
-        novo = {"modo": "PROPRIO", "host": _limpo(r.host), "porta": 587 if r.porta is None else r.porta, "usuario": _limpo(r.usuario),
+        if len(r.host.strip()) > 200 or (r.usuario is not None and len(r.usuario) > 200) or (r.senha is not None and len(r.senha) > 500):
+            raise invalido("Dados do servidor de e-mail longos demais.")
+        porta = 587 if r.porta is None else r.porta
+        # Servidor público e porta de e-mail (25, 465, 587 ou 2525): a mesma trava das outras chamadas para fora.
+        rede.conferir_host(r.host, porta, portas=None if rede.rede_interna_liberada() else rede.PORTAS_SMTP, ao_salvar=True)
+        novo = {"modo": "PROPRIO", "host": _limpo(r.host), "porta": porta, "usuario": _limpo(r.usuario),
                 "senha": _manter(r.senha, None if atual is None else atual.get("senha")), "remetente": _limpo(r.remetente),
                 "tls": r.tls is None or r.tls, "nomeRemetente": _corta_limpo(r.nome_remetente, 80)}
     else:
@@ -125,11 +135,28 @@ def testar(tipo: CanalTipo) -> dict:
     if cfg is None:
         raise NegocioException(409, "Salve a configuração do e-mail antes.")
     u = eu()
+    if cfg.get("modo") == "PROPRIO":
+        _um_teste_por_vez(u.empresa_id)
     res = correio.enviar(correio.Email(u.email, "Teste do Vantia CRM", "Se você recebeu este e-mail, o envio pelo Vantia CRM está funcionando.",
                                        None, cfg.get("nomeRemetente") if cfg.get("nomeRemetente") is not None else "Vantia CRM"),
                          _smtp(cfg))
     return {"resultado": "O servidor de e-mail da Vantia ainda não foi configurado neste ambiente: o teste ficou só no registro."
             if res == correio.SIMULADO else f"E-mail de teste enviado para {u.email}."}
+
+
+# Teste de e-mail: no máximo um a cada INTERVALO_TESTE segundos por empresa (o botão não vira ferramenta de
+# sondagem nem prende as threads da API). Na memória do processo: é um freio, não uma regra de negócio.
+INTERVALO_TESTE = 10.0
+_ultimo_teste: dict[int, float] = {}
+_trava_teste = threading.Lock()
+
+
+def _um_teste_por_vez(empresa_id: int) -> None:
+    agora_ = time.monotonic()
+    with _trava_teste:
+        if agora_ - _ultimo_teste.get(empresa_id, -INTERVALO_TESTE) < INTERVALO_TESTE:
+            raise NegocioException(429, "Aguarde alguns segundos antes de testar o e-mail de novo.")
+        _ultimo_teste[empresa_id] = agora_
 
 
 # ---------- leitura para quem envia/recebe ----------
@@ -185,8 +212,10 @@ def _dto(c: Canal) -> dict:
     if c.tipo == CanalTipo.WHATSAPP:
         w = whatsapp_de(c)
         if w is not None:
+            # faltaAppSecret: canal salvo antes de o App Secret ser obrigatório. Sem ele o webhook RECUSA as
+            # mensagens recebidas (a tela avisa para cadastrar).
             d = {"phoneNumberId": w.get("phoneNumberId"), "numero": w.get("numero"), "tokenFinal": _fim(w.get("token")),
-                 "appSecretFinal": _fim(w.get("appSecret"))}
+                 "appSecretFinal": _fim(w.get("appSecret")), "faltaAppSecret": _limpo(w.get("appSecret")) is None}
         return _canal_dto(c.tipo, c.ativo, w is not None, f"{config().url_publica.rstrip('/')}/api/publico/whatsapp/{c.chave}",
                           None if w is None else w.get("verifyToken"), d)
     e = email_de(c)

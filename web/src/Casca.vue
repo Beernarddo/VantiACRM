@@ -18,11 +18,18 @@ const lateral = ref(null);
 const tela = ref(null);
 
 const eu = computed(() => sessao.eu);
-const itens = computed(() => Object.entries(TELAS).filter(([r, t]) => t.menu && r !== 'crm' && pode(r, sessao)).map(([r, t]) => ({ rota: r, ...t })));
+const itens = computed(() => Object.entries(TELAS).filter(([r, t]) => t.menu && pode(r, sessao)).map(([r, t]) => ({ rota: r, ...t })));
 const marcado = computed(() => rota.meta?.secao || rota.meta?.rota);
 const iniciais = nome => String(nome || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
 
-/** Conta em teste grátis: faixa com a data do fim (o administrador vê o que fazer para continuar). */
+/** Conta com mais usuários ativos do que o plano permite (o limite trava criar e reativar; ninguém é derrubado).
+    A faixa só aparece na tela Equipe, onde se cria e desativa usuário. */
+const acimaDoLimite = computed(() => {
+    const e = eu.value?.empresa;
+    return sessao.admin && marcado.value === 'equipe' && e?.maxUsuarios != null && e.usuariosAtivos > e.maxUsuarios ? { ativos: e.usuariosAtivos, max: e.maxUsuarios, plano: e.plano } : null;
+});
+
+/** Conta em teste grátis: aviso no sino de notificações (antes era uma faixa no alto de toda tela). */
 const teste = computed(() => {
     const ate = eu.value?.empresa?.testeAte;
     if (!ate) return null;
@@ -31,6 +38,11 @@ const teste = computed(() => {
     const quando = dias <= 0 ? 'termina hoje' : dias === 1 ? 'termina amanhã' : `termina em ${dias} dias (${fim.toLocaleDateString('pt-BR')})`;
     return { perto: dias <= 3, quando };
 });
+const avisosSino = computed(() => !teste.value ? [] : [{
+    tipo: 'TESTE', chave: 'teste-gratis', destaque: teste.value.perto,
+    titulo: 'Teste grátis: ' + teste.value.quando,
+    detalhe: sessao.admin ? 'Para continuar usando e manter tudo o que já foi cadastrado, fale com a Vantia Tech.' : 'Período de avaliação do Vantia.',
+}]);
 
 function encerrarSuporte() {
     tokens.sair();
@@ -64,11 +76,8 @@ onUnmounted(() => {
 <template>
     <div class="app" :class="{ 'menu-aberto': menuAberto }" @click.self="menuAberto = false">
         <aside ref="lateral" class="lateral" aria-label="Menu">
-            <!-- A marca é o botão do CRM (cadastro e prospecção): não há item "CRM" repetido no menu. -->
-            <RouterLink class="nome" to="/crm" data-rota="crm" title="Abrir o CRM" :class="{ ativo: marcado === 'crm' }"
-                        :aria-current="marcado === 'crm' ? 'page' : null" active-class="" exact-active-class="" @click="menuAberto = false">
-                <img src="/img/simbolo.svg" alt=""> Vantia <span>CRM</span>
-            </RouterLink>
+            <!-- Marca no alto; o CRM (cadastro e prospecção) é um item do menu como os outros. -->
+            <div class="nome"><img src="/img/simbolo.svg" alt=""> Vantia</div>
             <nav>
                 <RouterLink v-for="i in itens" :key="i.rota" :to="'/' + i.rota" :data-rota="i.rota"
                             :class="{ ativo: marcado === i.rota }" :aria-current="marcado === i.rota ? 'page' : null"
@@ -96,14 +105,14 @@ onUnmounted(() => {
                 <span>Suporte Vantia: você está na conta <strong>{{ eu.empresa.nome }}</strong> como {{ eu.usuario.nome }}. Tudo o que fizer fica registrado na auditoria.</span>
                 <button class="botao mini" type="button" @click="encerrarSuporte">Encerrar suporte</button>
             </div>
-            <div v-if="teste" class="faixa-teste" :class="{ perto: teste.perto }" role="status">
-                <span>Teste grátis: {{ teste.quando }}.<template v-if="sessao.admin"> Para continuar usando e manter tudo o que já foi cadastrado, fale com a Vantia Tech.</template></span>
+            <div v-if="acimaDoLimite" class="faixa-teste perto" role="status" data-limite-usuarios>
+                <span>O plano {{ acimaDoLimite.plano }} permite até {{ acimaDoLimite.max }} usuários ativos e a conta tem {{ acimaDoLimite.ativos }}. Ninguém perde o acesso, mas não dá para criar nem reativar usuários até desativar {{ acimaDoLimite.ativos - acimaDoLimite.max }} ou mudar de plano com a Vantia Tech.</span>
             </div>
             <header class="topo">
                 <button class="abrir-menu" type="button" aria-label="Menu" :aria-expanded="menuAberto" @click="menuAberto = !menuAberto"><Icone nome="menu" /></button>
                 <h1 class="topo-titulo" data-titulo>{{ rota.meta?.titulo || '' }}</h1>
                 <div class="quem">
-                    <Sino />
+                    <Sino :extras="avisosSino" />
                     <span class="topo-nome">{{ eu.usuario.nome }}</span>
                     <span class="selo papel-selo">{{ NOME_PAPEL[eu.usuario.papel] }}</span>
                     <button class="botao secundario mini so-computador" type="button" @click="app.sair()">Sair</button>

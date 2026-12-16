@@ -84,9 +84,12 @@ def receber(chave: str, requisicao_http: Request):
         return {"ok": "erro registrado"}
     if pedido is None:
         return {"ok": "ignorado"}
-    if not criador.ativo:
+    # O pedido é gravado com poder de administrador, em nome de quem ligou a loja: só vale enquanto essa
+    # pessoa for administrador ativo (a mesma regra da chave de API e das buscas das conexões).
+    if not criador.ativo or getattr(criador.papel, "value", criador.papel) != ADMIN:
+        motivo = "foi desativado" if not criador.ativo else "não é mais administrador"
         _como_loja(x, criador, lambda: servico.registrar_erro(
-            x.id, pedido.numero, None, f"Quem ligou a loja ({criador.nome}) foi desativado. Cadastre a loja de novo."))
+            x.id, pedido.numero, None, f"Quem ligou a loja ({criador.nome}) {motivo}. Cadastre a loja de novo."))
         return {"ok": "erro registrado"}
     try:
         _como_loja(x, criador, lambda: servico.processar(x.id, pedido, evento))

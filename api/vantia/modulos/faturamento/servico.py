@@ -4,10 +4,10 @@ ver quem cresceu e quem caiu. O contrato diz o valor combinado; aqui fica o que 
 Um valor por (cliente, contrato, mês); sem contrato = faturamento do cliente como um todo. Lançar de novo
 SUBSTITUI o valor (reenviar a carga não soma). O total do cliente no mês é a soma dos contratos.
 
-Acesso: o mesmo dos contratos e do pós-venda da ficha (organizacao.servico.pode_editar_pos_venda): gestão,
-o responsável pelo cliente, ou qualquer um quando o cliente ainda não tem responsável. No resumo
-(relatório), vale o escopo de sempre: administrador vê tudo, gestor com time vê o time, vendedor vê a
-carteira dele.
+Acesso: o mesmo dos contratos e do cadastro (organizacao/permissao.py): o responsável pelo cliente, a
+gestão dele (administrador, gestor sem time, ou o gestor do time do responsável) ou qualquer um quando o
+cliente ainda não tem responsável. No resumo (relatório), vale o escopo de sempre: administrador vê
+tudo, gestor com time vê o time, vendedor vê a carteira dele.
 
 Mês sem lançamento DEPOIS do primeiro mês com dado do cliente conta como zero (o cliente não faturou);
 antes do primeiro, não existe (None): não entra em média nem vira "queda".
@@ -23,8 +23,9 @@ from sqlalchemy.orm import joinedload
 
 from vantia.modelos import Contrato, Faturamento, Organizacao
 from vantia.modulos.integracao import texto as conversao
+from vantia.modulos.organizacao import permissao
 from vantia.modulos.organizacao import servico as organizacoes
-from vantia.nucleo.acesso import Escopo, eu, ve_tudo
+from vantia.nucleo.acesso import Escopo
 from vantia.nucleo.comum import Req, exigir, hoje, ref
 from vantia.nucleo.db import db
 from vantia.nucleo.erros import NegocioException, invalido
@@ -36,7 +37,7 @@ MESES_MAXIMO = 60
 MINIMO_PARA_QUEDA = Decimal("300")
 TOPO = 10
 ORIGEM_MANUAL = "manual"
-_SEM_ACESSO = "Só o responsável pelo cliente ou um gestor lança o faturamento."
+_SEM_ACESSO = "Só o responsável pelo cliente ou o gestor dele lança o faturamento."
 _CENTAVOS = Decimal("0.01")
 
 _MES_POR_NOME = {"jan": 1, "fev": 2, "feb": 2, "mar": 3, "abr": 4, "apr": 4, "mai": 5, "may": 5, "jun": 6, "jul": 7,
@@ -126,7 +127,7 @@ def _cliente(id_: int | None) -> Organizacao:
 
 
 def pode_mexer(o: Organizacao) -> bool:
-    return organizacoes.pode_editar_pos_venda(o)
+    return permissao.pode_editar(o)
 
 
 # ---------------------------------------------------------------- ficha do cliente
@@ -267,12 +268,11 @@ def resumir_na_carteira(itens: list[dict]) -> None:
         for oid, mes, total in db().execute(select(por_mes.c.oid, por_mes.c.mes, por_mes.c.total)
                                             .where(por_mes.c.n <= 2).order_by(por_mes.c.oid, por_mes.c.mes.desc())):
             ultimos.setdefault(oid, []).append((mes, total))
-    tudo, meu_id = ve_tudo(), eu().id
     for i in itens:
         responsavel_id = None if i.get("responsavel") is None else i["responsavel"]["id"]
         meses = ultimos.get(i["id"])
         mes = atual = anterior = pct = None
-        if meses and (tudo or responsavel_id is None or responsavel_id == meu_id):
+        if meses and permissao.pode_por_responsavel(responsavel_id):
             mes, atual = meses[0]
             if len(meses) > 1:
                 # Buraco entre os dois (não faturou no mês imediatamente anterior) = zero.

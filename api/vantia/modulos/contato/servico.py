@@ -1,4 +1,8 @@
-"""Contatos: as pessoas com quem a equipe fala. São base comum da empresa (todos veem)."""
+"""Contatos: as pessoas com quem a equipe fala. São base comum da empresa (todos veem).
+
+Mexer segue o cliente (organizacao/permissao.py): contato de um cliente é alterado por quem cuida do
+cliente (o responsável, a gestão dele, ou qualquer um se o cliente não tem responsável). Contato sem
+empresa segue a mesma regra pelo responsável do próprio contato."""
 from __future__ import annotations
 
 import re
@@ -11,11 +15,11 @@ from vantia.modulos.auditoria.servico import anotar
 from vantia.modulos.campo import servico as campos
 from vantia.modulos.comum import referencias as refs
 from vantia.modulos.comum.extras import extras_ler
-from vantia.modulos.organizacao import vinculos
+from vantia.modulos.organizacao import permissao, vinculos
 from vantia.nucleo.acesso import exigir_gestao, ve_tudo
 from vantia.nucleo.comum import Req, buscar, email_valido, exigir, like, max_tam, paginar, ref, texto
 from vantia.nucleo.db import db
-from vantia.nucleo.erros import conflito
+from vantia.nucleo.erros import NegocioException, conflito
 from vantia.nucleo.eventos import publicar
 
 
@@ -63,9 +67,26 @@ def dto(c: Contato) -> dict:
 
 
 def _evento(tipo: str, c: Contato) -> None:
-    # Contato é base comum da empresa: o evento vai para todos (sem responsavel_id).
+    # Contato é base comum da empresa: o tempo real entrega contato.* a todos (tempo_real.BASE_COMUM),
+    # por isso o evento só leva o que qualquer pessoa da empresa já vê na lista de contatos.
     publicar(tipo, {"id": c.id, "nome": c.nome, "email": c.email, "telefone": c.telefone, "celular": c.celular,
-                    "organizacaoId": c.organizacao_id, "responsavelId": c.responsavel_id})
+                    "organizacaoId": c.organizacao_id, "responsavelId": c.responsavel_id},
+             responsavel_id=c.responsavel_id)
+
+
+_SEM_ACESSO = "Só o responsável pelo cliente ou o gestor dele altera os contatos deste cliente."
+
+
+def pode_editar(c: Contato) -> bool:
+    """Contato de um cliente segue o cliente; contato avulso segue o responsável do contato."""
+    if c.organizacao is not None:
+        return permissao.pode_editar(c.organizacao)
+    return permissao.pode_por_responsavel(c.responsavel_id)
+
+
+def _exigir_editar(c: Contato) -> None:
+    if not pode_editar(c):
+        raise NegocioException(403, _SEM_ACESSO)
 
 
 def _buscar(id_: int | None) -> Contato:
@@ -118,13 +139,15 @@ def pesquisar(q: str | None, pagina: int | None) -> dict:
 
 def detalhe(id_: int) -> dict:
     c = _buscar(id_)
-    return {"contato": dto(c), "oportunidades": vinculos.oportunidades(Oportunidade.contato_id == id_),
+    return {"contato": dto(c), "podeEditar": pode_editar(c), "podeExcluir": ve_tudo() and pode_editar(c),
+            "oportunidades": vinculos.oportunidades(Oportunidade.contato_id == id_),
             "atividades": vinculos.atividades(Atividade.contato_id == id_)}
 
 
 def criar(r: ContatoReq) -> dict:
     c = Contato(nome=r.nome.strip())
     _preencher(c, r)
+    _exigir_editar(c)  # não se cadastra contato no cliente de outra pessoa
     c.responsavel = refs.responsavel(r.responsavel_id)
     db().add(c)
     db().flush()
@@ -134,8 +157,10 @@ def criar(r: ContatoReq) -> dict:
 
 def atualizar(id_: int, r: ContatoReq) -> dict:
     c = _buscar(id_)
+    _exigir_editar(c)
     c.nome = r.nome.strip()
     _preencher(c, r)
+    _exigir_editar(c)  # se trocou de empresa, também precisa poder mexer na empresa de destino
     if ve_tudo() and r.responsavel_id is not None:
         c.responsavel = refs.responsavel(r.responsavel_id)
     db().flush()
@@ -146,6 +171,7 @@ def atualizar(id_: int, r: ContatoReq) -> dict:
 def excluir(id_: int) -> None:
     exigir_gestao()
     c = _buscar(id_)
+    _exigir_editar(c)  # gestor com time só exclui contato de cliente do próprio time
     anotar("EXCLUSAO", f"Contato #{c.id} {c.nome}")
     ligados = sum(db().execute(select(func.count()).select_from(m).where(m.contato_id == id_)).scalar_one()
                   for m in (Oportunidade, Atividade, Relacionamento))
@@ -159,16 +185,15 @@ def excluir(id_: int) -> None:
 
 
 def _preencher(c: Contato, r: ContatoReq) -> None:
-    c.email = texto(r.email)
-    c.telefone = texto(r.telefone)
-    c.cargo = texto(r.cargo)
-    c.observacoes = texto(r.observacoes)
-    c.organizacao = refs.organizacao(r.organizacao_id)
-    c.celular = texto(r.celular)
-    c.ramal = texto(r.ramal)
-    c.departamento = texto(r.departamento)
-    c.papel_legal = r.papel_legal is True
-    c.papel_cobranca = r.papel_cobranca is True
-    c.papel_autorizacao = r.papel_autorizacao is True
-    c.papel_instalacao = r.papel_instalacao is True
+    """Só mexe no que VEIO na requisição: campo ausente fica como está (antes, mandar só o nome
+    apagava telefone, e-mail e tirava o contato da empresa). Mandar vazio ou nulo continua limpando."""
+    veio = r.informado
+    for campo in ("email", "telefone", "cargo", "observacoes", "celular", "ramal", "departamento"):
+        if veio(campo):
+            setattr(c, campo, texto(getattr(r, campo)))
+    if veio("organizacao_id"):
+        c.organizacao = refs.organizacao(r.organizacao_id)
+    for campo in ("papel_legal", "papel_cobranca", "papel_autorizacao", "papel_instalacao"):
+        if veio(campo) or getattr(c, campo) is None:
+            setattr(c, campo, getattr(r, campo) is True)
     c.extras = campos.aplicar(CampoPersonalizadoEntidade.CONTATO, c.extras, r.extras)

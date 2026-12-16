@@ -1,5 +1,7 @@
-""" "Registrar contato" com o cliente (como no Nexo). O histórico é da empresa toda (todos veem);
-corrigir ou apagar é de quem registrou (ou de um gestor). Mantém o "último contato" do cliente.
+""" "Registrar contato" com o cliente (como no Nexo). O histórico é da empresa toda (todos veem).
+Registrar é de quem cuida do cliente (organizacao/permissao.py: o responsável, a gestão dele, ou
+qualquer um se o cliente não tem responsável); corrigir ou apagar é de quem registrou, ou da gestão
+do cliente. Mantém o "último contato" do cliente.
 """
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ from sqlalchemy import func, select
 
 from vantia.modelos import Organizacao, Relacionamento
 from vantia.modulos.comum import referencias as refs
+from vantia.modulos.organizacao import permissao
 from vantia.modulos.relacionamento import opcoes
 from vantia.modulos.relacionamento.busca import buscar  # noqa: F401  (BuscaService.buscar, reexportado)
 from vantia.nucleo import comum
@@ -35,14 +38,17 @@ def registrar(organizacao_id: int | None, r: RelacionamentoReq) -> int:
     org = refs.organizacao(organizacao_id)
     if org is None:
         raise invalido("Cliente não informado.")
+    # Registrar contato mexe no "último contato" e na periodicidade do cliente: é de quem cuida dele.
+    permissao.exigir_editar(org, "Só o responsável pelo cliente ou o gestor dele registra contato neste cliente.")
     rel = Relacionamento(organizacao=org, usuario=refs.eu_usuario())
     _preencher(rel, r, org)
     db().add(rel)
     _recalcular_ultimo_contato(org)
-    # O histórico é da empresa toda: o evento vai para todos (sem responsavel_id).
+    # O dono do evento é o responsável pelo cliente (em tempo real, vai para ele e para a gestão dele).
     publicar("relacionamento.contato_registrado",
              {"id": rel.id, "organizacaoId": org.id, "organizacao": org.nome, "contatoId": rel.contato_id,
-              "data": rel.data, "tipo": rel.tipo, "motivo": rel.motivo, "usuarioId": rel.usuario_id})
+              "data": rel.data, "tipo": rel.tipo, "motivo": rel.motivo, "usuarioId": rel.usuario_id},
+             responsavel_id=org.responsavel_id)
     return rel.id
 
 
@@ -84,8 +90,9 @@ def _preencher(rel: Relacionamento, r: RelacionamentoReq, org: Organizacao) -> N
 
 def _buscar_meu(id_: int) -> Relacionamento:
     rel = comum.buscar(Relacionamento, id_, "Registro")
-    if not ve_tudo() and rel.usuario_id != eu().id:
-        raise NegocioException(403, "Só quem registrou (ou um gestor) pode corrigir ou apagar.")
+    # Quem registrou, ou a gestão do cliente (gestor com time, só nos clientes do time).
+    if rel.usuario_id != eu().id and not (ve_tudo() and permissao.pode_editar(rel.organizacao)):
+        raise NegocioException(403, "Só quem registrou (ou o gestor do cliente) pode corrigir ou apagar.")
     return rel
 
 

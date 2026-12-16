@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import logging
-from urllib.parse import urljoin, urlparse
+import re
+from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy import text
@@ -27,8 +28,8 @@ from vantia.modulos.faturamento import recebimento as faturamento_recebido
 from vantia.modulos.faturamento.recebimento import FaturamentoEntrada
 from vantia.modulos.integracao import recebimento
 from vantia.modulos.integracao.recebimento import LeadEntrada, OportunidadeEntrada
-from vantia.modulos.webhooks.servico import _auditar, _endereco_publico
-from vantia.nucleo import acesso, seguranca
+from vantia.modulos.webhooks.servico import _auditar
+from vantia.nucleo import acesso, rede, seguranca
 from vantia.nucleo.acesso import UsuarioLogado, eu
 from vantia.nucleo.comum import agora, exigir, max_tam, texto, um_de
 from vantia.nucleo.db import como_empresa, como_sistema, db
@@ -134,34 +135,45 @@ def _como_texto(v) -> str | None:
 # ---------------------------------------------------------------- chamada ao sistema do cliente
 
 
+_COM_ESQUEMA = re.compile(r"[a-zA-Z][a-zA-Z0-9+.\-]*:")
+
+
 def _url(base: str, caminho: str | None) -> str:
     c = (caminho or "").strip()
-    if c.startswith(("http://", "https://")):
-        if urlparse(c).hostname != urlparse(base).hostname:
-            raise invalido("O endereço da busca tem de ser do mesmo sistema da conexão.")
+    if _COM_ESQUEMA.match(c):
+        # Endereço completo só vale para a MESMA origem da conexão (esquema + nome + porta): a chave da conexão
+        # não sai por http quando a conexão é https, nem vai para outra porta do mesmo servidor.
+        if not rede.mesma_origem(c, base):
+            raise invalido("O endereço da busca tem de ser do mesmo sistema da conexão (mesmo https://, nome e porta).")
         return c
-    return urljoin(base.rstrip("/") + "/", c.lstrip("/"))
+    final = urljoin(base.rstrip("/") + "/", c.lstrip("/\\"))
+    if not rede.mesma_origem(final, base):  # cinto e suspensório: o caminho nunca muda o destino
+        raise invalido("O endereço da busca tem de ser do mesmo sistema da conexão (mesmo https://, nome e porta).")
+    return final
 
 
 def _pedir(metodo: str, url: str, *, cabecalhos: dict | None = None, corpo: dict | None = None) -> httpx.Response:
-    """A única porta de saída (os testes trocam esta função)."""
-    _endereco_publico(url)  # o DNS pode ter mudado depois do cadastro
-    return httpx.request(metodo, url, headers={"Accept": "application/json", "User-Agent": "Vantia-CRM-Conexao/1",
-                                               **(cabecalhos or {})},
-                         json=corpo, timeout=TEMPO_LIMITE, follow_redirects=False)
+    """A única porta de saída (os testes trocam esta função). A trava mora em vantia/nucleo/rede.py: endereço
+    público conferido a cada chamada, conexão no IP conferido, sem redirecionamento, e a resposta é cortada
+    ao passar de MAX_RESPOSTA (não é baixada inteira antes de conferir)."""
+    return rede.pedir(metodo, url, cabecalhos={"Accept": "application/json", "User-Agent": "Vantia-CRM-Conexao/1", **(cabecalhos or {})},
+                      json=corpo, tempo=TEMPO_LIMITE, tempo_total=TEMPO_LIMITE * 3, max_resposta=MAX_RESPOSTA)
 
 
 def _chamar(metodo: str, url: str, **kw) -> httpx.Response:
+    grande = NegocioException(502, "A resposta do sistema é grande demais (mais de 20 MB). Busque em partes menores.")
     try:
         r = _pedir(metodo, url, **kw)
     except NegocioException:
         raise
+    except rede.RespostaGrande:
+        raise grande from None
     except httpx.TimeoutException:
         raise NegocioException(502, f"O sistema não respondeu em {int(TEMPO_LIMITE)} segundos.") from None
     except Exception as e:  # noqa: BLE001
         raise NegocioException(502, f"Não foi possível conectar ao sistema ({type(e).__name__}). Confira o endereço.") from None
     if len(r.content) > MAX_RESPOSTA:
-        raise NegocioException(502, "A resposta do sistema é grande demais (mais de 20 MB). Busque em partes menores.")
+        raise grande
     return r
 
 
@@ -259,8 +271,10 @@ def _validar(d: dict, atual=None) -> dict:
     """Confere e normaliza os dados da conexão. `segredo` None = manter o que já está guardado."""
     nome = max_tam(exigir(texto(d.get("nome")), "Dê um nome para a conexão."), 80, "Nome muito longo.")
     url = max_tam(exigir(texto(d.get("url_base")), "Informe o endereço do sistema."), 500, "Endereço muito longo.").rstrip("/")
-    _endereco_publico(url)
     modo = um_de(texto(d.get("autenticacao")) or "NENHUMA", AUTENTICACOES, "Forma de acesso inválida.")
+    # Com chave ou login, só https: por http a credencial passaria em claro pela internet.
+    # (No desenvolvimento local, com a rede interna liberada, http continua valendo.)
+    rede.conferir_url(url, so_https=modo != "NENHUMA" and not rede.rede_interna_liberada(), ao_salvar=True)
     cabecalho = max_tam(texto(d.get("cabecalho")), 80, "Nome do cabeçalho muito longo.")
     login_caminho = max_tam(texto(d.get("login_caminho")), 300, "Endereço de login muito longo.")
     login_campo = max_tam(texto(d.get("login_campo")), 120, "Campo do token muito longo.")
@@ -444,14 +458,30 @@ def _anotar(bid: int, ok: bool, resultado: str) -> None:
 
 
 def rodar_automaticas() -> None:
-    """De hora em hora: roda as buscas marcadas como automáticas, em nome de quem criou a conexão."""
+    """De hora em hora: roda as buscas marcadas como automáticas, em nome de quem criou a conexão.
+
+    A busca grava com poder de administrador, então só roda ENQUANTO quem criou a conexão for administrador
+    ativo (a mesma regra da chave de API). Se ele foi rebaixado ou desativado, a busca não roda e o motivo
+    fica no resultado dela (a tela mostra): outro administrador precisa recriar a conexão.
+    """
     with como_sistema() as s:
         pendentes = list(s.execute(text(
-            "select b.id, b.empresa_id, u.id as uid, u.papel, u.nome, u.email from conexao_buscas b "
+            "select b.id, b.empresa_id, u.id as uid, u.papel, u.ativo as usuario_ativo, u.nome, u.email from conexao_buscas b "
             "join conexoes c on c.id = b.conexao_id join usuarios u on u.id = c.criado_por_id "
             "join empresas e on e.id = b.empresa_id "
-            "where b.automatica and c.ativo and u.ativo and e.ativa order by b.id")).mappings())
+            "where b.automatica and c.ativo and e.ativa order by b.id")).mappings())
     for p in pendentes:
+        if not p["usuario_ativo"] or p["papel"] != acesso.ADMIN:
+            motivo = (f"Não rodou: {p['nome']}, que criou esta conexão, "
+                      + ("foi desativado" if not p["usuario_ativo"] else "não é mais administrador")
+                      + ". Um administrador precisa excluir a conexão e criar de novo.")
+            try:
+                with como_empresa(p["empresa_id"]):
+                    _anotar(p["id"], False, motivo)
+            except Exception:  # noqa: BLE001
+                log.exception("Busca %s (empresa %s): não deu para anotar o motivo", p["id"], p["empresa_id"])
+            log.info("Busca %s (empresa %s) não rodou: quem criou a conexão não é mais administrador ativo", p["id"], p["empresa_id"])
+            continue
         quem = UsuarioLogado(id=p["uid"], empresa_id=p["empresa_id"], papel=acesso.ADMIN, nome=p["nome"], email=p["email"],
                              integracao=True)
         marca = acesso._usuario.set(quem)

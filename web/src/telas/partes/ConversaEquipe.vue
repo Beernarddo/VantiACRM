@@ -35,6 +35,9 @@ const texto = ref('');
 const caixaBolhas = ref(null);
 const campo = ref(null);
 
+/** Análise do BI compartilhada chega como texto com "#/bi/{id}": o endereço vira um link. */
+const partes = t => String(t).split(/(#\/bi\/\d+)/).filter(Boolean).map(p => (/^#\/bi\/\d+$/.test(p) ? { bi: p } : { t: p }));
+
 const assinar = d => JSON.stringify(d.mensagens.map(m => [m.id, m.lida, m.apagada])) + (d.pessoa?.online ?? '');
 let assinatura = '';
 
@@ -96,7 +99,7 @@ function tecla(e) {
         <div ref="caixaBolhas" class="bolhas" data-bolhas>
             <div v-for="m in dados.mensagens" :key="m.id" class="bolha" :class="[m.deId === eu ? 'minha' : 'dele', { apagada: m.apagada }]">
                 <div v-if="grupo && m.deId !== eu" class="bolha-autor">{{ m.deNome }}</div>
-                <div class="bolha-texto"><em v-if="m.apagada">mensagem apagada</em><template v-else>{{ m.texto }}</template></div>
+                <div class="bolha-texto"><em v-if="m.apagada">mensagem apagada</em><template v-else><template v-for="(p, i) in partes(m.texto)" :key="i"><a v-if="p.bi" class="link-bi" :href="p.bi">Abrir análise</a><template v-else>{{ p.t }}</template></template></template></div>
                 <div class="bolha-meta">{{ dataHora(m.criadoEm) }}<template v-if="!grupo && m.deId === eu && !m.apagada">{{ ' ' }}<span
                     :class="{ 'status-lida': m.lida }" :title="m.lida ? 'Lida' : 'Enviada'">{{ m.lida ? '✓✓' : '✓' }}</span></template>
                     <template v-if="m.deId === eu && !m.apagada">{{ ' ' }}<button class="link apagar-msg" type="button" title="Apagar para todos" @click="apagar(m)">apagar</button></template></div>

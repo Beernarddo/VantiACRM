@@ -2,7 +2,7 @@
      etapas, avisos neste aparelho (Web Push) e o app no celular. (de telas/conta.js) -->
 <script setup>
 import { computed, inject, onUnmounted, reactive, ref } from 'vue';
-import { api } from '../../api.js';
+import { api, sessao as tokens } from '../../api.js';
 import { useSessao } from '../../lojas/sessao.js';
 import { aviso } from '../../util/aviso.js';
 import { NOME_PAPEL } from '../../util/formato.js';
@@ -38,9 +38,11 @@ async function salvarNome() {
 const senha = reactive({ atual: '', nova: '', confirma: '' });
 async function trocarSenha() {
     if (senha.nova !== senha.confirma) throw new Error('As duas senhas novas não são iguais.');
-    await api.put('/api/eu/senha', { atual: senha.atual, nova: senha.nova });
+    // Trocar a senha encerra as outras sessões; esta continua com o token novo que o servidor devolve.
+    const r = await api.put('/api/eu/senha', { atual: senha.atual, nova: senha.nova });
+    if (r?.token) tokens.salvar(r.token);
     Object.assign(senha, { atual: '', nova: '', confirma: '' });
-    aviso('Senha trocada.');
+    aviso('Senha trocada. Os outros aparelhos em que você estava logado foram desconectados.');
 }
 
 // ---------- verificação em duas etapas: ligar (QR code + código) e desligar (com a senha) ----------
@@ -68,6 +70,7 @@ async function ligar2fa() {
 }
 async function ativar2fa() {
     const r = await api.post('/api/eu/2fa/ativar', { codigo: codigo2fa.value });
+    if (r.token) tokens.salvar(r.token);   // as outras sessões caem; esta segue com o token novo
     await app.recarregarEu(false);
     codigosRecuperacao.value = r.codigosRecuperacao;
     fase2fa.value = 'codigos';
@@ -77,7 +80,8 @@ async function copiarCodigos() {
     catch { aviso('Não deu para copiar. Selecione os códigos e copie.', 'erro'); }
 }
 async function desligar2fa() {
-    await api.post('/api/eu/2fa/desativar', { senha: senha2fa.value });
+    const r = await api.post('/api/eu/2fa/desativar', { senha: senha2fa.value });
+    if (r?.token) tokens.salvar(r.token);
     await app.recarregarEu(false);
     aviso('Verificação em duas etapas desligada.');
     senha2fa.value = '';

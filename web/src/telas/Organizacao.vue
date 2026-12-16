@@ -65,7 +65,8 @@ async function aoContatar(c, tipo, destino, ev) {
         if (await enviarMensagem({ canal: tipo === 'WhatsApp' ? 'WHATSAPP' : 'EMAIL', destino, contato: { id: c.id, nome: c.nome }, org: resumo.value })) recarregar();
         return;
     }
-    setTimeout(() => registrar({ tipoInicial: tipo, contatoId: c.id }), 300);
+    // Quem só pode olhar o cliente (não é o responsável nem o gestor dele) liga, mas não registra.
+    if (d.value.podeEditar) setTimeout(() => registrar({ tipoInicial: tipo, contatoId: c.id }), 300);
 }
 
 async function apagarRegistro(r) {
@@ -100,15 +101,17 @@ async function excluir() {
             <div class="acoes-ficha"><Selo tipo="situacao" :valor="o.situacao" /> <Selo tipo="farol" :valor="o.farol" /></div>
         </div>
         <div class="acoes-ficha">
-            <button class="botao" type="button" @click="registrar()">Registrar contato</button>
+            <button v-if="d.podeEditar" class="botao" type="button" @click="registrar()">Registrar contato</button>
             <button class="botao secundario" type="button" @click="novaOportunidade">Nova oportunidade</button>
-            <button class="botao secundario" type="button" @click="editar">Editar cadastro</button>
-            <template v-if="sessao.gerencia">
+            <button v-if="d.podeEditar" class="botao secundario" type="button" @click="editar">Editar cadastro</button>
+            <template v-if="sessao.gerencia && d.podeExcluir">
                 <button class="botao secundario" type="button" title="Juntar um cadastro duplicado neste" @click="mesclarDuplicado">Mesclar duplicado</button>
                 <button class="botao secundario" type="button" @click="excluir">Excluir</button>
             </template>
         </div>
     </div>
+
+    <p v-if="!d.podeEditar" class="suave pequeno so-leitura">Você pode consultar este cliente, mas só {{ o.responsavel?.nome || 'o responsável' }} (ou o gestor dele) altera o cadastro, os contatos e o relacionamento.</p>
 
     <div class="grade-info cartao">
         <div><span>Responsável</span><strong>{{ o.responsavel?.nome || '—' }}</strong></div>
@@ -148,7 +151,7 @@ async function excluir() {
 
             <section class="cartao">
                 <div class="cabecalho" style="margin-bottom:8px"><h2 style="margin:0">Contatos do cliente</h2>
-                    <button class="botao secundario mini" type="button" @click="novoContato">+ Contato</button></div>
+                    <button v-if="d.podeEditar" class="botao secundario mini" type="button" @click="novoContato">+ Contato</button></div>
                 <ul v-if="d.contatos.length" class="atividades">
                     <li v-for="c in d.contatos" :key="c.id" class="atividade" :data-contato="c.id"><div class="corpo">
                         <div><a class="forte" :href="'#/contato/' + c.id" style="font-weight:600">{{ c.nome }}</a><template
@@ -157,19 +160,19 @@ async function excluir() {
                         <div class="acoes-contato"><BotoesContato :contato="c" @acao="(tipo, destino, ev) => aoContatar(c, tipo, destino, ev)" /><span
                             v-if="!c.celular && !c.telefone && !c.email" class="suave pequeno">sem telefone nem e-mail</span></div>
                     </div>
-                    <button class="botao secundario mini" type="button" @click="editarContato(c)">Editar</button></li>
+                    <button v-if="d.podeEditar" class="botao secundario mini" type="button" @click="editarContato(c)">Editar</button></li>
                 </ul>
                 <p v-else class="suave">Nenhuma pessoa de contato. Cadastre quem decide, quem paga e quem usa.</p>
             </section>
 
             <section class="cartao">
                 <div class="cabecalho" style="margin-bottom:8px"><h2 style="margin:0">Relacionamento</h2>
-                    <button class="botao mini" type="button" @click="registrar()">+ Registrar contato</button></div>
+                    <button v-if="d.podeEditar" class="botao mini" type="button" @click="registrar()">+ Registrar contato</button></div>
                 <ul v-if="d.relacionamentos.length" class="historico-rel">
                     <li v-for="r in d.relacionamentos" :key="r.id">
                         <div class="topo-rel"><strong>{{ data(r.data) }}</strong> · {{ r.tipo }}{{ r.contato ? ` · com ${r.contato.nome}` : '' }}
                             <span class="suave"> · {{ r.autor.nome }}{{ r.editadoEm ? ' (corrigido)' : '' }}</span>
-                            <span v-if="r.meu || sessao.gerencia" class="acoes-rel">
+                            <span v-if="r.meu || (sessao.gerencia && d.podeEditar)" class="acoes-rel">
                                 <button class="link" type="button" @click="registrar({ registro: r })">corrigir</button>
                                 <button class="link" type="button" @click="apagarRegistro(r)">apagar</button></span></div>
                         <div v-if="r.motivo" class="motivo-rel">{{ r.motivo }}</div>
@@ -197,7 +200,7 @@ async function excluir() {
             </section>
             <section class="cartao grupo-empresas">
                 <div class="cabecalho" style="margin-bottom:8px"><h3 style="margin:0">Matriz e filiais</h3>
-                    <button class="botao secundario mini" type="button" @click="definirMatriz">{{ d.matriz ? 'Trocar matriz' : 'Definir matriz' }}</button></div>
+                    <button v-if="d.podeEditar" class="botao secundario mini" type="button" @click="definirMatriz">{{ d.matriz ? 'Trocar matriz' : 'Definir matriz' }}</button></div>
                 <p v-if="d.matriz" style="margin:0 0 8px">Filial de <a :href="'#/organizacao/' + d.matriz.id"><strong>{{ d.matriz.nome }}</strong></a></p>
                 <template v-if="d.filiais.length">
                     <p class="suave pequeno" style="margin:0 0 6px">{{ d.filiais.length }} filial(is):</p>

@@ -1,4 +1,12 @@
-"""Cliente (empresa para quem a equipe vende): cadastro, pós-venda e ficha."""
+"""Cliente (empresa para quem a equipe vende): cadastro, pós-venda e ficha.
+
+Quem VÊ e quem MEXE (decisão de 07/12/2026, depois da auditoria de segurança):
+- o cadastro é base comum: todo mundo da empresa vê a ficha (para não prospectar quem já é cliente);
+- só MEXE no cliente (cadastro, contatos, pós-venda, relacionamento, contratos, faturamento) quem
+  cuida dele: o responsável, a gestão dele (administrador, gestor sem time, ou gestor do time do
+  responsável) e qualquer pessoa enquanto o cliente não tem responsável. A regra é uma só e fica em
+  organizacao/permissao.py (`pode_editar`).
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -28,7 +36,8 @@ from vantia.modulos.campo import servico as campos
 from vantia.modulos.comum import referencias as refs
 from vantia.modulos.comum.extras import extras_ler
 from vantia.modulos.contato import servico as contatos
-from vantia.modulos.organizacao import vinculos
+from vantia.modulos.organizacao import permissao, vinculos
+from vantia.modulos.organizacao.permissao import exigir_editar, pode_editar  # noqa: F401  (a regra é uma só)
 from vantia.modulos.relacionamento import opcoes
 from vantia.nucleo.acesso import Escopo, eu, exigir_gestao, ve_tudo
 from vantia.nucleo.comum import Req, email_valido, exigir, hoje, like, max_tam, paginar, ref, texto
@@ -37,6 +46,10 @@ from vantia.nucleo.erros import NegocioException, conflito, invalido
 from vantia.nucleo.eventos import publicar
 
 Situacao = OrganizacaoSituacao
+# Campos do cadastro que entram em "quem mudou o quê" (nome na API -> atributo).
+_CAMPOS_DO_CADASTRO = {"nome": "nome", "nomeFantasia": "nome_fantasia", "documento": "documento", "segmento": "segmento",
+                       "telefone": "telefone", "email": "email", "site": "site", "endereco": "endereco",
+                       "cidade": "cidade", "uf": "uf", "observacoes": "observacoes"}
 
 
 class OrganizacaoReq(Req):
@@ -78,6 +91,8 @@ class Filtro:
     farol: str | None = None
     sem_contato30: bool = False
     fora_da_periodicidade: bool = False
+    sem_responsavel: bool = False
+    nunca_contatado: bool = False
 
 
 def _situacao(valor: str | None) -> OrganizacaoSituacao | None:
@@ -147,9 +162,10 @@ def dto(o: Organizacao) -> dict:
 
 
 def _evento(tipo: str, o: Organizacao) -> None:
-    # Cliente é base comum da empresa: o evento vai para todos (sem responsavel_id).
+    # Cliente é base comum da empresa: o tempo real entrega organizacao.* a todos (tempo_real.BASE_COMUM),
+    # por isso o evento só leva o que qualquer pessoa da empresa já vê na lista de clientes.
     publicar(tipo, {"id": o.id, "nome": o.nome, "documento": o.documento, "situacao": o.situacao,
-                    "responsavelId": o.responsavel_id})
+                    "responsavelId": o.responsavel_id}, responsavel_id=o.responsavel_id)
 
 
 def _atualizada(o: Organizacao) -> None:
@@ -191,6 +207,10 @@ def _consulta(f: Filtro):
     p = []
     if f.responsavel_id is not None:
         p.append(Organizacao.responsavel_id == f.responsavel_id)
+    if f.sem_responsavel:
+        p.append(Organizacao.responsavel_id.is_(None))
+    if f.nunca_contatado:
+        p.append(Organizacao.ultimo_contato.is_(None))
     if texto(f.situacao) is not None:
         try:
             p.append(Organizacao.situacao == Situacao[f.situacao.upper()])
@@ -265,6 +285,9 @@ def detalhe(id_: int) -> dict:
     filhas = filiais(id_)
     return {
         "organizacao": dto(o),
+        # A tela esconde os botões de quem só pode olhar (a API recusa de qualquer jeito).
+        "podeEditar": pode_editar(o),
+        "podeExcluir": ve_tudo() and pode_editar(o),
         "podeEditarPosVenda": pode_editar_pos_venda(o),
         "contatos": [contatos.dto(c) for c in contatos.da_organizacao(id_)],
         "relacionamentos": [{"id": r.id, "data": r.data, "tipo": r.tipo, "motivo": r.motivo, "descricao": r.descricao,
@@ -318,13 +341,20 @@ def criar(r: OrganizacaoReq) -> dict:
 
 def atualizar(id_: int, r: OrganizacaoReq) -> dict:
     o = _buscar(id_)
-    _exigir_cnpj_livre(r.documento, id_)
+    exigir_editar(o)
+    if r.informado("documento"):
+        _exigir_cnpj_livre(r.documento, id_)
     antes = o.situacao
+    cadastro_antes = {a: getattr(o, a) for a in _CAMPOS_DO_CADASTRO.values()}
     o.nome = r.nome.strip()
     _preencher(o, r)
     o.extras = campos.aplicar(CampoPersonalizadoEntidade.CLIENTE, o.extras, r.extras)
     if antes != o.situacao:
         _registrar_alteracao(o, "situacao", antes.name, o.situacao.name)
+    # "Quem mudou o quê" também para os dados do cadastro (antes só situação e responsável ficavam).
+    for campo, atributo in _CAMPOS_DO_CADASTRO.items():
+        if cadastro_antes[atributo] != getattr(o, atributo):
+            _registrar_alteracao(o, campo, _cortar(cadastro_antes[atributo]), _cortar(getattr(o, atributo)))
     if ve_tudo() and r.responsavel_id is not None and o.responsavel_id != r.responsavel_id:
         nome_antes = None if o.responsavel is None else o.responsavel.nome
         o.responsavel = refs.responsavel(r.responsavel_id)
@@ -337,7 +367,7 @@ def atualizar_pos_venda(id_: int, r: PosVendaReq) -> dict:
     """Pós-venda (farol, periodicidade, status...). Grava "quem mudou o quê" campo a campo."""
     o = _buscar(id_)
     if not pode_editar_pos_venda(o):
-        raise NegocioException(403, "Só o responsável pelo cliente ou um gestor altera o pós-venda.")
+        raise NegocioException(403, "Só o responsável pelo cliente ou o gestor dele altera o pós-venda.")
     farol = _opcao(r.farol, opcoes.FAROIS, "Farol")
     periodicidade = _opcao(r.periodicidade, opcoes.PERIODICIDADES, "Periodicidade")
     status = _opcao(r.status_pos_venda, opcoes.MOTIVOS, "Status do pós-venda")
@@ -358,6 +388,7 @@ def atualizar_pos_venda(id_: int, r: PosVendaReq) -> dict:
 def excluir(id_: int) -> None:
     exigir_gestao()
     o = _buscar(id_)
+    exigir_editar(o)  # gestor com time só exclui cliente do próprio time
     anotar("EXCLUSAO", f"Cliente #{o.id} {o.nome}")
     ligados = contatos.contar_da_organizacao(id_) + sum(
         db().execute(select(func.count()).select_from(m).where(m.organizacao_id == id_)).scalar_one()
@@ -399,12 +430,14 @@ def antecipar_cliente_desde(o: Organizacao | None, quando: dt.date | None) -> No
 
 
 def pode_editar_pos_venda(o: Organizacao) -> bool:
-    return ve_tudo() or o.responsavel_id is None or o.responsavel_id == eu().id
+    """Pós-venda, contratos e faturamento: a mesma regra do cadastro (quem não mexe também não vê os valores)."""
+    return permissao.pode_editar(o)
 
 
 def definir_matriz(id_: int, matriz_id: int | None) -> dict:
     """Define (ou tira, com None) a matriz desta empresa. Não pode ser ela mesma nem criar um ciclo."""
     o = _buscar(id_)
+    exigir_editar(o)
     if matriz_id is None:
         if o.matriz_id is not None:
             _registrar_alteracao(o, "matriz", _nome_de(o.matriz_id), None)
@@ -444,9 +477,14 @@ def _exigir_cnpj_livre(documento: str | None, proprio_id: int | None) -> None:
 
 
 def _preencher(o: Organizacao, r: OrganizacaoReq) -> None:
-    doc = texto(r.documento)
-    o.documento = None if doc is None else texto(re.sub(r"\D", "", doc))
-    o.nome_fantasia = texto(r.nome_fantasia)
+    """Só mexe no que VEIO na requisição: campo ausente fica como está (antes, mandar só o nome
+    apagava CNPJ, telefone e observações). Mandar o campo vazio ou nulo continua limpando."""
+    veio = r.informado
+    if veio("documento"):
+        doc = texto(r.documento)
+        o.documento = None if doc is None else texto(re.sub(r"\D", "", doc))
+    if veio("nome_fantasia"):
+        o.nome_fantasia = texto(r.nome_fantasia)
     if r.cliente_desde is not None and r.cliente_desde != o.cliente_desde:
         # "Cliente desde" informado à mão (quem já era cliente antes do CRM): só a gestão acerta.
         exigir_gestao()
@@ -458,15 +496,12 @@ def _preencher(o: Organizacao, r: OrganizacaoReq) -> None:
         o.situacao = situacao
         if situacao == Situacao.CLIENTE and o.cliente_desde is None:
             o.cliente_desde = hoje()
-    o.segmento = texto(r.segmento)
-    o.telefone = texto(r.telefone)
-    o.email = texto(r.email)
-    o.site = texto(r.site)
-    o.endereco = texto(r.endereco)
-    o.cidade = texto(r.cidade)
-    uf = texto(r.uf)
-    o.uf = None if uf is None else uf.upper()
-    o.observacoes = texto(r.observacoes)
+    for campo in ("segmento", "telefone", "email", "site", "endereco", "cidade", "observacoes"):
+        if veio(campo):
+            setattr(o, campo, texto(getattr(r, campo)))
+    if veio("uf"):
+        uf = texto(r.uf)
+        o.uf = None if uf is None else uf.upper()
 
 
 def _mudar(o: Organizacao, campo: str, atributo: str, depois) -> bool:
@@ -481,6 +516,11 @@ def _mudar(o: Organizacao, campo: str, atributo: str, depois) -> bool:
 
 def _registrar_alteracao(o: Organizacao, campo: str, antes: str | None, depois: str | None) -> None:
     db().add(OrganizacaoAlteracao(organizacao=o, campo=campo, antes=antes, depois=depois, usuario=refs.eu_usuario()))
+
+
+def _cortar(v) -> str | None:
+    """Valor de texto para o registro de alterações (a coluna guarda um trecho, não o texto inteiro)."""
+    return None if v is None else str(v)[:3000]
 
 
 def _opcao(valor: str | None, validas, nome: str) -> str | None:
@@ -511,6 +551,9 @@ def mesclar(principal_id: int, duplicado_id: int | None) -> dict:
         raise invalido("Escolha outro cadastro para juntar a este.")
     p = _buscar(principal_id)
     d = _buscar(duplicado_id)
+    # Gestor com time só junta cadastros do próprio time (os dois lados).
+    exigir_editar(p)
+    exigir_editar(d)
     nome_duplicado, doc_duplicado = d.nome, d.documento
     n_contatos = _mover(Contato, d, p)
     n_ops = _mover(Oportunidade, d, p)

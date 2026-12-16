@@ -9,22 +9,55 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import text
 
 from vantia.config import config
 from vantia.modulos.push import webpush
+from vantia.nucleo import rede
 from vantia.nucleo.acesso import eu
 from vantia.nucleo.comum import agora
 from vantia.nucleo.db import como_sistema, db, empresa_atual
-from vantia.nucleo.erros import invalido
+from vantia.nucleo.erros import NegocioException, invalido
 from vantia.nucleo.eventos import publicar
 
 log = logging.getLogger("vantia.push")
+
+# Serviços de push dos navegadores (o endereço da inscrição vem do aparelho, mas quem manda é o usuário logado:
+# só aceitamos os serviços conhecidos). Chrome, Edge, Opera, Brave e Samsung usam o FCM; Firefox, o da Mozilla;
+# Safari, o da Apple; Edge antigo, o do Windows. VANTIA_PUSH_SERVICOS acrescenta outros (separados por vírgula).
+SERVICOS_DE_PUSH = ("fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com",
+                    ".push.apple.com", ".notify.windows.com")
+
+
+def _servico_conhecido(host: str) -> bool:
+    h = host.lower().rstrip(".")
+    extras = tuple(x.strip().lower() for x in os.environ.get("VANTIA_PUSH_SERVICOS", "").split(",") if x.strip())
+    return any(h == s or (s.startswith(".") and h.endswith(s)) for s in SERVICOS_DE_PUSH + extras)
+
+
+def _conferir_endpoint(endpoint: str | None) -> None:
+    """https + serviço de push conhecido + endereço público (vantia/nucleo/rede.py). No desenvolvimento local
+    (VANTIA_WEBHOOK_REDE_INTERNA=1) vale qualquer https e http só para a própria máquina."""
+    try:
+        u = urlsplit(endpoint or "")
+        host, porta = u.hostname, u.port
+    except ValueError:
+        raise invalido("Inscrição de aviso inválida.") from None
+    if not host or len(endpoint) > 1000:
+        raise invalido("Inscrição de aviso inválida.")
+    if rede.rede_interna_liberada():
+        if u.scheme == "https" or (u.scheme == "http" and host in ("127.0.0.1", "localhost")):
+            return
+        raise invalido("Inscrição de aviso inválida.")
+    if u.scheme != "https" or u.username is not None or porta not in (None, 443) or not _servico_conhecido(host):
+        raise invalido("Inscrição de aviso inválida: este navegador usa um serviço de avisos que o Vantia não conhece.")
 
 
 @dataclass(frozen=True)
@@ -74,9 +107,9 @@ def chave_publica() -> str:
 def inscrever(r) -> None:
     """r: endpoint, keys {p256dh, auth}, aparelho."""
     invalida = invalido("Inscrição de aviso inválida.")
-    if (r is None or r.endpoint is None or not r.endpoint.startswith(("https://", "http://127.0.0.1:")) or r.keys is None
-            or r.keys.get("p256dh") is None or r.keys.get("auth") is None):
+    if r is None or r.endpoint is None or r.keys is None or r.keys.get("p256dh") is None or r.keys.get("auth") is None:
         raise invalida
+    _conferir_endpoint(r.endpoint)
     try:
         webpush.de_bruta(webpush.de_b64(r.keys["p256dh"]))  # confere a chave
         webpush.de_b64(r.keys["auth"])
@@ -130,12 +163,21 @@ def ultimo_para(usuario_id: int) -> Aviso | None:
 
 
 def _postar(endpoint: str, corpo: bytes, cabecalhos: dict) -> httpx.Response:
-    """A chamada HTTP ao serviço de push do navegador (os testes trocam esta função)."""
-    return httpx.post(endpoint, content=corpo, headers=cabecalhos, timeout=httpx.Timeout(15.0, connect=10.0))
+    """A chamada HTTP ao serviço de push do navegador (os testes trocam esta função). Endereço público,
+    conexão no IP conferido, sem redirecionamento, e só o começo da resposta é lido."""
+    return rede.pedir("POST", endpoint, conteudo=corpo, cabecalhos=cabecalhos, tempo=15.0, max_resposta=2000, cortar=True,
+                      so_https=not rede.rede_interna_liberada())
 
 
 def _mandar(id_: int, endpoint: str, p256dh: str, auth: str, conteudo: bytes) -> None:
     try:
+        try:
+            _conferir_endpoint(endpoint)  # inscrição antiga, de antes da trava: não é chamada e sai da lista
+        except NegocioException:
+            with como_sistema() as s:
+                s.execute(text("delete from push_inscricoes where id = :i"), {"i": id_})
+            log.warning("Inscrição de aviso %s apontava para um endereço não aceito e foi removida", id_)
+            return
         corpo = webpush.cifrar(conteudo, webpush.de_b64(p256dh), webpush.de_b64(auth))
         r = _postar(endpoint, corpo, {"Authorization": webpush.vapid(endpoint, chaves(), config().push_contato),
                                       "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",

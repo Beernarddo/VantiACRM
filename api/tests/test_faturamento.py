@@ -12,7 +12,7 @@ from vantia.nucleo.db import transacao
 from vantia.nucleo.erros import NegocioException
 
 ESTE = dt.date.today().replace(day=1)
-SEM_ACESSO = {"erro": "Só o responsável pelo cliente ou um gestor lança o faturamento."}
+SEM_ACESSO = {"erro": "Só o responsável pelo cliente ou o gestor dele lança o faturamento."}
 
 
 def m(n: int) -> str:

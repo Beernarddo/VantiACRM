@@ -301,7 +301,7 @@ def rodar_todas() -> None:
             with como_empresa(id_):
                 total += varrer()
         except Exception as e:  # noqa: BLE001  uma empresa com problema não segura as outras
-            log.warning("Automações da empresa %s falharam: %s", id_, e)
+            log.exception("Automações da empresa %s falharam: %s", id_, e)
     if total > 0:
         log.info("Automações criaram %s tarefa(s).", total)
 

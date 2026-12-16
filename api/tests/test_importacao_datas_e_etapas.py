@@ -104,10 +104,16 @@ def test_cliente_desde_pode_ser_informado_pela_gestao(cliente, conta):
 
     gestor, vendedor = conta.novo_usuario("GESTOR"), conta.novo_usuario("VENDEDOR")
     assert gestor.put(url, {"nome": "Cliente Antigo", "clienteDesde": "2018-01-20"}).json()["clienteDesde"] == "2018-01-20"
-    # Vendedor não muda a data (devolver a mesma, como a tela faz ao salvar a ficha, não é mudar).
-    assert vendedor.put(url, {"nome": "Cliente Antigo", "clienteDesde": "2010-01-01"}).status_code == 403
+    # Cliente de outro responsável: o vendedor não edita nada (R-03).
+    assert vendedor.put(url, {"nome": "Cliente Antigo", "cidade": "Santos"}).status_code == 403
+    # No cliente dele, o vendedor não muda a data (devolver a mesma, como a tela faz ao salvar a ficha, não é mudar).
     assert vendedor.post("/api/organizacoes", {"nome": "Do vendedor", "clienteDesde": "2010-01-01"}).status_code == 403
-    r = vendedor.put(url, {"nome": "Cliente Antigo", "clienteDesde": "2018-01-20", "cidade": "Santos"})
+    dele = vendedor.post("/api/organizacoes", {"nome": "Do vendedor"})
+    assert dele.status_code == 201, dele.text
+    url = f"/api/organizacoes/{dele.json()['id']}"
+    assert gestor.put(url, {"nome": "Do vendedor", "clienteDesde": "2018-01-20"}).json()["clienteDesde"] == "2018-01-20"
+    assert vendedor.put(url, {"nome": "Do vendedor", "clienteDesde": "2010-01-01"}).status_code == 403
+    r = vendedor.put(url, {"nome": "Do vendedor", "clienteDesde": "2018-01-20", "cidade": "Santos"})
     assert r.status_code == 200 and r.json()["clienteDesde"] == "2018-01-20" and r.json()["cidade"] == "Santos"
     assert conta.get(url).json()["organizacao"]["clienteDesde"] == "2018-01-20"
 

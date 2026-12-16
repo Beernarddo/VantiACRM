@@ -461,6 +461,23 @@ td.atrasada, .atrasada { color: var(--vermelho); }
 
 .busca-crm h1 { margin-bottom: 4px; }
 .campo-busca-grande { font-size: 18px; padding: 14px 16px; margin-top: 8px; }
+/* Buscar do CRM: topo com ações rápidas, lupa no campo, buscas recentes e cartões que filtram a lista. */
+.busca-topo { background: linear-gradient(135deg, var(--superficie) 0%, var(--hover) 100%); }
+.busca-topo-cabeca { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.acoes-rapidas { display: flex; gap: 8px; flex-wrap: wrap; }
+.acoes-rapidas a.botao { text-decoration: none; }
+.campo-busca-icone { position: relative; }
+.campo-busca-icone .lupa { position: absolute; left: 16px; top: 50%; transform: translateY(-40%); font-size: 22px; color: var(--texto-suave); pointer-events: none; }
+.campo-busca-icone .campo-busca-grande { padding-left: 46px; }
+.busca-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.recentes { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip.mini { padding: 3px 10px; font-size: 12px; }
+.link-suave { background: none; border: 0; padding: 0; color: var(--texto-suave); text-decoration: underline; cursor: pointer; }
+.indicador-botao { text-align: left; font: inherit; color: inherit; cursor: pointer; text-decoration: none; display: block; width: 100%;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; border: 1px solid transparent; }
+.indicador-botao:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.indicador-botao.ativo { border-color: var(--foco); box-shadow: 0 0 0 1px var(--foco) inset; }
+.indicador .valor.alerta-valor { color: var(--vermelho); }
 .form-pagina { max-width: 900px; }
 .secao-form { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-suave); margin: 20px 0 10px; padding-top: 12px; border-top: 1px solid var(--linha); }
 
@@ -951,49 +968,21 @@ th .ordenar:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px;
 .indicador.destaque { background: var(--ciano); }
 .indicador.destaque .rotulo-ind, .indicador.destaque .valor, .indicador.destaque .detalhe { color: var(--azul); }
 
+/* Menu principal na lateral esquerda (o layout de barra no topo foi retirado em 14/12/2026 a pedido).
+   No computador o nome, o papel e o Sair já estão no rodapé da lateral: o topo fica só com o sino,
+   e o título da barra some nas telas que têm título próprio (não aparece duas vezes). */
 @media (min-width: 861px) {
-    .app { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; column-gap: 10px; max-width: 1560px; margin: 0 auto; padding: 0 40px; }
-    .principal, .topo { display: contents; }
-    .faixa-suporte, .faixa-teste { grid-column: 1 / -1; order: -1; margin-top: 12px; border: 0; border-radius: var(--raio-cartao); }
-    .lateral, .topo .quem {
-        position: sticky; top: 14px; z-index: 30; margin: 14px 0 0; height: 54px;
-        border: 1px solid var(--linha); border-radius: 999px; background: var(--superficie);
-    }
-    .lateral { grid-column: 1; flex-direction: row; align-items: center; gap: 6px; padding: 0 8px 0 22px; min-width: 0; }
-    .lateral .nome { padding: 0 12px 0 0; flex: none; }
-    .lateral nav { flex-direction: row; align-items: center; padding: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-    .lateral nav::-webkit-scrollbar { display: none; }
-    .lateral a[data-rota] { flex: none; border-radius: 999px; padding: 8px 14px; white-space: nowrap; font-size: 14px; }
-    .lateral nav a[data-rota] svg { display: none; }
-    .lateral a[data-rota].ativo { background: var(--primaria); color: var(--primaria-texto); }
-    .lateral a[data-rota].ativo::before { display: none; }
-    .lateral a[data-rota].ativo svg { color: inherit; }
-    .nav-rodape { border: 0; padding: 0; display: flex; align-items: center; flex: none; }
-    .nav-rodape a[data-rota] { padding: 9px; }
-    .nav-rodape a[data-rota] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .cracha { display: none; }
-    .topo .quem { grid-column: 2; gap: 10px; padding: 0 8px; }
-    .topo-nome { padding-left: 6px; }
-    .papel-selo { display: none; }
-    .topo .sino { border-color: transparent; }
-    /* O título da barra só aparece nas telas que não têm título próprio. */
-    .topo-titulo { grid-column: 1 / -1; order: 1; margin: 36px 0 0; font-size: 34px; letter-spacing: -.02em; }
-    .app:has(.conteudo h1) .topo-titulo { display: none; }
-    .conteudo { grid-column: 1 / -1; order: 2; max-width: none; padding: 20px 0 48px; }
-    .app:has(.conteudo h1) .conteudo { padding-top: 36px; }
-    .conteudo h1 { font-size: 34px; letter-spacing: -.02em; }
+    .topo { padding: 10px 40px; background: transparent; border-bottom: 0; position: static; }
+    .topo .topo-nome, .topo .papel-selo, .topo .so-computador { display: none; }
+    .app:has(.conteudo h1) .topo-titulo { visibility: hidden; }
+    .app:has(.conteudo h1) .conteudo { padding-top: 4px; }
 }
-@media (min-width: 861px) and (max-width: 1340px) {
-    .app { padding: 0 20px; }
-    .lateral { padding-left: 16px; }
-    .lateral .nome span, .topo-nome { display: none; }
-    .lateral a[data-rota] { padding: 8px 10px; }
-}
+/* Configurações: grupos e sub-abas em linhas separadas (lado a lado pareciam uma barra só com duas marcadas). */
+.sub-abas { display: flex; width: fit-content; margin-top: 10px; }
+.sub-abas button[aria-selected=true] { background: var(--nevoa); color: var(--titulo); box-shadow: inset 0 -2px 0 var(--ciano); }
+/* Botões de ação nas linhas das tabelas quebram linha em vez de ficarem cortados. */
+td .acoes { flex-wrap: wrap; }
 
-/* A marca é o botão do CRM. */
-a.nome { text-decoration: none; cursor: pointer; border-radius: var(--raio-botao); }
-.lateral a.nome:hover span, .lateral a.nome.ativo span { color: var(--ciano); }
-.lateral a.nome.ativo img { content: url(/img/simbolo-negativo.svg); }
 
 /* Nome comprido no topo não pode empurrar o menu (o último item sumia): corta com reticências. */
 .topo .quem .topo-nome { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1062,3 +1051,5 @@ a.nome { text-decoration: none; cursor: pointer; border-radius: var(--raio-botao
     .quadro.muitas { scrollbar-width: auto; }
     .quadro.muitas .coluna, .quadro.muitas .coluna.vazia { flex: 0 0 82vw; }
 }
+
+.link-bi { display: inline-block; margin-top: 4px; font-weight: 600; color: inherit; text-decoration: underline; }

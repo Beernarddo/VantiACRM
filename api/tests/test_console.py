@@ -35,6 +35,9 @@ ROTAS_JAVA = {
     ("GET", "/api/console/planos"), ("POST", "/api/console/planos"), ("PUT", "/api/console/planos/{id}"),
     ("GET", "/api/console/operadores"), ("POST", "/api/console/operadores"), ("PUT", "/api/console/operadores/{id}/ativo"),
     ("POST", "/api/console/operadores/{id}/zerar-2fa"),
+    # Depois da auditoria de segurança (não vieram do Java): senha provisória de operador e auditoria do Console.
+    ("POST", "/api/console/operadores/{id}/redefinir-senha"),
+    ("GET", "/api/console/auditoria"), ("GET", "/api/console/auditoria/acoes"),
 }
 
 
@@ -83,7 +86,7 @@ class Criada:
         t = c.post("/api/publico/entrar", json={"email": self.email, "senha": self.senha}).json()["token"]
         r = c.put("/api/eu/senha", headers={"Authorization": f"Bearer {t}"}, json={"atual": self.senha, "nova": "senhaNova123"})
         assert r.status_code == 200, r.text
-        return Pessoa(c, t, self.usuario_id, self.email)
+        return Pessoa(c, r.json()["token"], self.usuario_id, self.email)  # a troca encerra a sessão da provisória
 
 
 def _novo_usuario(admin: Pessoa):
@@ -150,8 +153,9 @@ def test_sem_exigir_2fa_entra_so_com_a_senha(cliente, monkeypatch):
     assert cliente.get("/api/console/eu", headers={"Authorization": "Bearer " + e["token"]}).json()["doisFatores"] is False
 
 
-def test_operadores_iniciais_na_subida(cliente, conta, monkeypatch):
-    """Quem está em VANTIA_PLATAFORMA_ADMINS vira operador uma vez só; com login no CRM, herda nome e senha de lá."""
+def test_operadores_iniciais_na_subida(cliente, conta, monkeypatch, caplog):
+    """Quem está em VANTIA_PLATAFORMA_ADMINS vira operador uma vez só, SEMPRE com senha provisória e troca
+    obrigatória; quem tem login no CRM não leva a senha de lá para o Console (R-30/N-14)."""
     novo = f"inicial-{uuid.uuid4()}@vantia.tech"
     monkeypatch.setattr(config(), "plataforma_admins", f" {conta.email.upper()} , {novo}")
     monkeypatch.setenv("VANTIA_CONSOLE_SENHA_INICIAL", "inicialForte99")
@@ -162,18 +166,30 @@ def test_operadores_iniciais_na_subida(cliente, conta, monkeypatch):
     with como_sistema() as s:
         linhas = s.execute(text("select nome, email, trocar_senha from operadores where email in (:a, :b) order by email"),
                            {"a": conta.email, "b": novo}).all()
-    assert sorted(linhas) == sorted([(conta.eu["usuario"]["nome"], conta.email, False), (novo.split("@")[0], novo, False)])
-    # A senha do CRM e a senha inicial passam da primeira etapa (pedem para configurar o app autenticador).
-    for email, senha in ((conta.email, SENHA), (novo, "inicialForte99")):
-        e = cliente.post("/api/console/publico/entrar", json={"email": email, "senha": senha}).json()
-        assert e["configurar"] and e["qrSvg"].startswith("<svg") and e["token"] is None
-    # Sem senha inicial: provisória (escrita no log), a trocar no primeiro acesso.
+        mesmo_hash = s.execute(text("select count(*) from operadores o join usuarios u on lower(u.email) = lower(o.email) "
+                                    "and u.senha_hash = o.senha_hash")).scalar_one()
+    assert sorted(linhas) == sorted([(conta.email.split("@")[0], conta.email, True), (novo.split("@")[0], novo, True)])
+    assert mesmo_hash == 0
+    # A senha do CRM NÃO entra no Console; a senha inicial passa da primeira etapa (pede para configurar o app).
+    assert cliente.post("/api/console/publico/entrar", json={"email": conta.email, "senha": SENHA}).status_code == 401
+    for email in (conta.email, novo):
+        e = cliente.post("/api/console/publico/entrar", json={"email": email, "senha": "inicialForte99"}).json()
+        assert e["configurar"] and e["qrSvg"].startswith("<svg") and e["token"] is None and e["trocarSenha"] is True
+    # Sem senha inicial: provisória aleatória, que NÃO vai para o log; quem tem terminal no servidor gera outra.
     monkeypatch.setenv("VANTIA_CONSOLE_SENHA_INICIAL", "")
     outro = f"inicial-{uuid.uuid4()}@vantia.tech"
     monkeypatch.setattr(config(), "plataforma_admins", outro)
+    caplog.set_level("INFO")
     servico.criar_iniciais()
     with como_sistema() as s:
         assert s.execute(text("select trocar_senha from operadores where email = :e"), {"e": outro}).scalar_one() is True
+    assert "senha provisória aleatória" in caplog.text and "console.terminal senha" in caplog.text
+    from vantia.modulos.console import terminal
+
+    senha = terminal.nova_senha(outro)
+    assert senha not in caplog.text
+    e = cliente.post("/api/console/publico/entrar", json={"email": outro, "senha": senha}).json()
+    assert e["configurar"] and e["trocarSenha"] is True
 
 
 # ---------------------------------------------------------------- planos, módulos e limite de usuários
@@ -236,7 +252,8 @@ def test_planos_modulos_e_limite_de_usuarios(cliente):
 def test_modulos_e_segmentos(cliente):
     op = console(cliente)
     mods = op.get("/api/console/modulos").json()
-    assert [m["chave"] for m in mods] == ["leads", "whatsapp", "lojas", "previsao", "automacoes", "propostas", "metas", "integracoes"]
+    assert [m["chave"] for m in mods] == ["leads", "whatsapp", "lojas", "previsao", "automacoes", "propostas", "metas", "integracoes",
+                                           "relacionamento", "agenda", "relatorios", "chat", "bi"]
     assert set(mods[0]) == {"chave", "nome", "descricao", "precoMensal"} and mods[0]["nome"] == "Leads e prospecção"
     segs = op.get("/api/console/segmentos").json()
     assert segs == cliente.get("/api/publico/segmentos").json() and set(segs[0]) == {"codigo", "nome", "descricao", "etapas"}
@@ -277,10 +294,10 @@ def test_validacao_ao_criar_conta(cliente, conta):
 
 def test_suporte_configura_de_longe(cliente, conta):
     op = console(cliente)
-    # O administrador do cliente não mexe na personalização, campos, lojas, chaves e auditoria.
+    # O administrador do cliente não mexe na personalização, campos e lojas (a auditoria ele vê).
     ajuste = {"modulosDesligados": ["agenda"]}
     assert conta.put("/api/empresa/personalizacao", ajuste).status_code == 403
-    assert conta.get("/api/auditoria").status_code == 403
+    assert conta.get("/api/auditoria").status_code == 200
     if _tem_rota(cliente, "/api/lojas"):
         assert conta.get("/api/lojas").status_code == 403
     # A Vantia entra como suporte e configura.
@@ -296,11 +313,13 @@ def test_suporte_configura_de_longe(cliente, conta):
 
     # Suspender: login mostra o motivo; o suporte ainda entra.
     sem_motivo = op.put(f"/api/console/contas/{conta.empresa_id}/suspensao", {"suspender": True})
-    assert sem_motivo.status_code == 400 and sem_motivo.json() == {"erro": "Diga o motivo (aparece para o cliente no login)."}
+    assert sem_motivo.status_code == 400 and sem_motivo.json()["erro"].startswith("Diga o motivo (")
     assert op.put(f"/api/console/contas/{conta.empresa_id}/suspensao", {"suspender": True, "motivo": " Fatura em aberto "}).status_code == 200
+    # Por fora o login responde como senha errada (R-32); quem estava logado vê o motivo ao ser desconectado.
     negado = cliente.post("/api/publico/entrar", json={"email": conta.email, "senha": SENHA})
-    assert "Fatura em aberto" in negado.json()["erro"]
-    assert conta.get("/api/eu").status_code == 401
+    assert negado.status_code == 401 and negado.json() == {"erro": "E-mail ou senha incorretos."}
+    caiu = conta.get("/api/eu")
+    assert caiu.status_code == 401 and "Fatura em aberto" in caiu.json()["erro"]
     suspensa = op.get(f"/api/console/contas/{conta.empresa_id}").json()
     assert suspensa["ativa"] is False and suspensa["bloqueioMotivo"] == "Fatura em aberto" and suspensa["saude"]["nivel"] == "SUSPENSA"
     assert conta.empresa_id in [c["id"] for c in op.get("/api/console/contas?situacao=suspensas").json()["lista"]]
@@ -341,7 +360,11 @@ def test_equipe_vantia(cliente):
     errada = novo.put("/api/console/eu/senha", {"atual": "errada", "nova": "outraSenha99"})
     assert errada.status_code == 400 and errada.json() == {"erro": "A senha atual não confere."}
     assert novo.put("/api/console/eu/senha", {"atual": prov, "nova": "curta"}).status_code == 400
-    assert novo.put("/api/console/eu/senha", {"atual": prov, "nova": "outraSenha99"}).status_code == 200
+    trocou = novo.put("/api/console/eu/senha", {"atual": prov, "nova": "outraSenha99"})
+    assert trocou.status_code == 200
+    # Trocar a senha encerra a sessão antiga; a tela segue com o token novo da resposta.
+    assert novo.get("/api/console/eu").status_code == 401
+    novo = Operador(cliente, trocou.json()["token"])
     eu = novo.get("/api/console/eu").json()
     assert eu["trocarSenha"] is False and eu["doisFatores"] is True
 
@@ -349,7 +372,7 @@ def test_equipe_vantia(cliente):
     assert op.post(f"/api/console/operadores/{id_}/zerar-2fa").status_code == 200
     e = cliente.post("/api/console/publico/entrar", json={"email": email, "senha": "outraSenha99"}).json()
     assert e["configurar"] and e["segredo"] and e["trocarSenha"] is False
-    tok, _ = entrar_no_console(cliente, email, "outraSenha99")
+    tok, seg = entrar_no_console(cliente, email, "outraSenha99")
     novo = Operador(cliente, tok)
 
     # Ninguém desativa o próprio acesso; desativado, o token para de valer na hora.
@@ -360,7 +383,10 @@ def test_equipe_vantia(cliente):
     assert fora.status_code == 401 and fora.json() == {"erro": "Acesso ao Console desativado."}
     assert cliente.post("/api/console/publico/entrar", json={"email": email, "senha": "outraSenha99"}).status_code == 401
     assert op.put(f"/api/console/operadores/{id_}/ativo", {"ativo": True}).status_code == 200
-    assert novo.get("/api/console/contas").status_code == 200
+    # Reativado, o token antigo não volta a valer: entra de novo.
+    assert novo.get("/api/console/contas").status_code == 401
+    tok, _ = entrar_no_console(cliente, email, "outraSenha99", seg)
+    assert Operador(cliente, tok).get("/api/console/contas").status_code == 200
     nada = op.put("/api/console/operadores/999999999/ativo", {"ativo": True})
     assert nada.status_code == 404 and nada.json() == {"erro": "Operador não encontrado."}
     assert op.post("/api/console/operadores/999999999/zerar-2fa").status_code == 404

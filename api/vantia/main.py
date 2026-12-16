@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from starlette.responses import JSONResponse
 
 import vantia.modelos  # noqa: F401  configura todos os mapeamentos
 import vantia.modulos as _modulos
@@ -59,28 +60,48 @@ _inicializadores: list = []
 
 def criar_app() -> FastAPI:
     c = config()
+    # A documentação (o mapa de todas as rotas, inclusive as do Console) fica fechada: VANTIA_DOCS=1 abre.
     app = FastAPI(title="Vantia CRM", version="1.0.0", description=DESCRICAO, lifespan=_vida,
-                  docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
+                  docs_url="/api/docs" if c.docs_abertos else None, redoc_url=None,
+                  openapi_url="/api/openapi.json" if c.docs_abertos else None)
     erros.registrar(app)
-    origens = [o.strip() for o in c.cors_origens.split(",") if o.strip()]
+    # Outros sites só chamam a API se estiverem na lista (endereço completo, https://...). "*" não é
+    # aceito: liberaria qualquer site. A sessão vai no cabeçalho Authorization (não em cookie), por
+    # isso allow_credentials fica desligado.
+    origens = [o.strip().rstrip("/") for o in c.cors_origens.split(",") if o.strip()]
+    recusadas = [o for o in origens if "*" in o or not o.startswith(("https://", "http://"))]
+    if recusadas:
+        raise RuntimeError(f"VANTIA_CORS_ORIGENS: use endereços completos (https://site.com.br), sem curinga: {recusadas}")
     if origens:
-        app.add_middleware(CORSMiddleware, allow_origins=origens, allow_methods=["*"], allow_headers=["*"])
+        app.add_middleware(CORSMiddleware, allow_origins=origens, allow_credentials=False,
+                           allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                           allow_headers=["Authorization", "Content-Type", "X-Api-Key"], max_age=600)
 
     @app.middleware("http")
     async def _cabecalhos(req, chamar):
         resp = await chamar(req)
+        # Para quem chega direto na API. Pelo site, o nginx (web/nginx.conf) retira estes e põe os
+        # dele, para o navegador não receber cabeçalho repetido.
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         if req.url.path.startswith("/api/"):
             resp.headers.setdefault("Cache-Control", "no-store")
+            # A API só devolve JSON e arquivos para baixar: nada dela carrega script, estilo ou quadro.
+            if not (c.docs_abertos and req.url.path == "/api/docs"):
+                resp.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         return resp
 
     @app.get("/api/saude", include_in_schema=False)
     def saude():
-        with engine().connect() as con:
-            con.execute(text("select 1"))
-        return {"status": "UP", "tempoReal": tempo_real.conectados()}
+        """Para o healthcheck: diz só se está no ar (sem números nem detalhe do erro)."""
+        try:
+            with engine().connect() as con:
+                con.execute(text("select 1"))
+        except Exception:  # noqa: BLE001
+            log.exception("Saúde: o banco não respondeu")
+            return JSONResponse({"status": "DOWN"}, status_code=503)
+        return {"status": "UP"}
 
     # Rotas de todos os módulos. Um módulo com erro de importação derruba a subida de propósito:
     # melhor não subir do que subir faltando rota.

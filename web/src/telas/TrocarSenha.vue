@@ -2,7 +2,7 @@
      (#/trocar-senha, sem a casca). (de telas/trocar-senha.js) -->
 <script setup>
 import { inject, reactive } from 'vue';
-import { api } from '../api.js';
+import { api, sessao as tokens } from '../api.js';
 import { useSessao } from '../lojas/sessao.js';
 import { aviso } from '../util/aviso.js';
 import { primeiroNome } from '../util/formato.js';
@@ -20,7 +20,9 @@ const f = reactive({ atual: '', nova: '', confirma: '' });
 
 async function salvar() {
     if (f.nova !== f.confirma) throw new Error('As duas senhas novas não são iguais.');
-    await api.put('/api/eu/senha', { atual: f.atual, nova: f.nova });
+    // A sessão da senha provisória é encerrada; o servidor devolve o token da sessão nova.
+    const r = await api.put('/api/eu/senha', { atual: f.atual, nova: f.nova });
+    if (r?.token) tokens.salvar(r.token);
     await app.recarregarEu(false);
     aviso('Senha criada. Tudo pronto.');
     app.ir('visao-geral');
